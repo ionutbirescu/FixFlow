@@ -8,6 +8,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /** Turns exceptions from the controllers into the standard {@link ErrorResponse} JSON. */
@@ -28,6 +29,12 @@ public class ApiExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorResponse> handleUnreadableBody(HttpMessageNotReadableException e, HttpServletRequest request) {
         return respond(request, HttpStatus.BAD_REQUEST, "The request body is missing or is not valid JSON");
+    }
+
+    /** A path variable that isn't the right type, e.g. {@code /machines/not-a-uuid}. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ErrorResponse> handleBadPathVariable(MethodArgumentTypeMismatchException e, HttpServletRequest request) {
+        return respond(request, HttpStatus.BAD_REQUEST, e.getName() + " is not valid: " + e.getValue());
     }
 
     /** The servlet container refused the upload before it reached a controller (over {@code spring.servlet.multipart.*}). */

@@ -2,5 +2,7 @@
 fixflow:
   jwt:
     secret: test-secret-for-s1-write-tests-0123456789
+  webhook:
+    secret: test-webhook-secret
   images:
     dir: ${java.io.tmpdir}/fixflow-s1-test-images

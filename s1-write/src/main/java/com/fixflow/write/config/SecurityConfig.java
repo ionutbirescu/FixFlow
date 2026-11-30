@@ -3,10 +3,13 @@ package com.fixflow.write.config;
 import com.fixflow.contracts.model.Role;
 import com.fixflow.write.auth.JwtService;
 import com.fixflow.write.error.ErrorResponseWriter;
+import com.fixflow.write.webhook.WebhookProperties;
+import com.fixflow.write.webhook.WebhookSecretFilter;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
@@ -19,6 +22,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -33,6 +37,7 @@ import java.util.List;
  *   <li>{@code POST /auth/login}: everyone</li>
  *   <li>{@code POST /auth/users}, {@code POST /machines}, {@code PUT} and {@code DELETE /machines/{id}}: MANAGER</li>
  *   <li>{@code POST /reports}: TECHNICIAN or MANAGER</li>
+ *   <li>{@code /internal/**} (S2's webhook): the {@code X-Webhook-Secret} header, see {@link #internalFilterChain}</li>
  *   <li>anything else: any valid token</li>
  * </ul>
  *
@@ -41,13 +46,41 @@ import java.util.List;
  */
 @Configuration
 @EnableWebSecurity
-@EnableConfigurationProperties({JwtProperties.class, CorsProperties.class})
+@EnableConfigurationProperties({JwtProperties.class, CorsProperties.class, WebhookProperties.class})
 public class SecurityConfig {
 
     private static final String MANAGER = Role.MANAGER.name();
     private static final String TECHNICIAN = Role.TECHNICIAN.name();
 
+    /**
+     * {@code /internal/**} is for S2 only: authenticated by {@code X-Webhook-Secret}, never by a JWT, and no CORS
+     * (browsers have no business calling it).
+     */
     @Bean
+    @Order(1)
+    SecurityFilterChain internalFilterChain(HttpSecurity http, ErrorResponseWriter errors, WebhookProperties webhook)
+            throws Exception {
+        http
+                .securityMatcher("/internal/**")
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .httpBasic(basic -> basic.disable())
+                .formLogin(form -> form.disable())
+                .logout(logout -> logout.disable())
+                .addFilterBefore(new WebhookSecretFilter(webhook), AuthorizationFilter.class)
+                .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .anyRequest().hasRole(WebhookSecretFilter.ROLE))
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint((request, response, e) ->
+                                errors.write(request, response, HttpStatus.UNAUTHORIZED, "Missing or wrong X-Webhook-Secret"))
+                        .accessDeniedHandler((request, response, e) ->
+                                errors.write(request, response, HttpStatus.UNAUTHORIZED, "Missing or wrong X-Webhook-Secret")));
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
     SecurityFilterChain securityFilterChain(HttpSecurity http, ErrorResponseWriter errors) throws Exception {
         http
                 .csrf(csrf -> csrf.disable()) // no cookies: the token travels in a header
