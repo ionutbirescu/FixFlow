@@ -71,8 +71,8 @@ public class ReportService {
 
     /**
      * Saves the image to the shared volume as {@code <uuid>.<ext>}, then inserts the {@code images} row and the
-     * {@code PENDING} {@code reports} row in one transaction: either both rows are saved or neither is. After the
-     * commit, {@code report.created} goes to Kafka.
+     * {@code PENDING} {@code reports} row in one transaction: either both rows are saved or neither is. If the
+     * transaction fails, the file is deleted again. After the commit, {@code report.created} goes to Kafka.
      *
      * @return the new report's ID
      * @throws ApiException 400 when the machine doesn't exist
@@ -88,15 +88,22 @@ public class ReportService {
         // Postgres keeps microseconds: the event must carry the same createdAt that S2 will read from the row
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
 
-        transaction.executeWithoutResult(status -> {
-            images.save(new ImageEntity(imageId, file.toString(), request.imageType().contentType(),
-                    request.image().getSize(), now));
-            reports.save(new ReportEntity(reportId, request.machineId(), request.userId(), imageId,
-                    request.description(), now));
-            // Held until the commit: ReportCreatedPublisher sends it to Kafka only if the rows are saved
-            events.publishEvent(new ReportCreatedEvent(reportId, imageId, request.machineId(), request.userId(),
-                    request.description(), now));
-        });
+        try {
+            transaction.executeWithoutResult(status -> {
+                images.save(new ImageEntity(imageId, file.toString(), request.imageType().contentType(),
+                        request.image().getSize(), now));
+                reports.save(new ReportEntity(reportId, request.machineId(), request.userId(), imageId,
+                        request.description(), now));
+                // Held until the commit: ReportCreatedPublisher sends it to Kafka only if the rows are saved
+                events.publishEvent(new ReportCreatedEvent(reportId, imageId, request.machineId(), request.userId(),
+                        request.description(), now));
+            });
+        } catch (RuntimeException e) {
+            // Nothing in the database points to the file, so nobody would ever read or delete it
+            log.warn("Saving report {} failed; deleting its image {}", reportId, file.getFileName());
+            storage.delete(file);
+            throw e;
+        }
 
         log.info("Report {} created by user {} for machine {} (image {}, {} bytes)",
                 reportId, request.userId(), request.machineId(), file.getFileName(), request.image().getSize());

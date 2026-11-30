@@ -1,5 +1,6 @@
 package com.fixflow.write.config;
 
+import com.fixflow.write.logging.MdcTaskDecorator;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,6 +24,7 @@ public class UploadExecutorConfig {
         executor.setMaxPoolSize(pool.maxSize());
         executor.setQueueCapacity(pool.queueCapacity());
         executor.setThreadNamePrefix("upload-");
+        executor.setTaskDecorator(new MdcTaskDecorator()); // keep the request ID in the upload's log lines
         // On shutdown, finish the uploads already accepted so their 202 isn't a lie
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(30);

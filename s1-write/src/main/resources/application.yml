@@ -66,3 +66,8 @@ fixflow:
   cors:
     # The React client (Vite dev server and the Nginx image both use port 3000)
     allowed-origins: http://localhost:3000
+
+logging:
+  pattern:
+    # Every line of a request carries its X-Request-Id (see RequestLoggingFilter)
+    level: "%5p [%X{requestId:-}]"
