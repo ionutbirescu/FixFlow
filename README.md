@@ -78,7 +78,7 @@ Backend, from the repo root:
 ./mvnw -pl s1-write spring-boot:run    # run one service (s1-write, s2-read or mcp-server)
 ```
 
-S1 needs PostgreSQL to start: run `docker compose up -d postgres` first (see below).
+S1 needs PostgreSQL to start: run `docker compose up -d postgres` first (see below). It also needs `JWT_SECRET` (32+ characters, the same value as S2's): set it in the run configuration when you start S1 from the IDE.
 
 In IntelliJ, open the root `pom.xml` as a project and run the `*Application` class of a service.
 

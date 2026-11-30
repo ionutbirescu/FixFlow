@@ -1,0 +1,4 @@
+# Test-only settings, loaded on top of src/main/resources/application.yml (Spring Boot also reads classpath:/config/).
+fixflow:
+  jwt:
+    secret: test-secret-for-s1-write-tests-0123456789
