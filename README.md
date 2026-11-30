@@ -112,10 +112,11 @@ docker compose down -v                    # stop and delete the database, Kafka 
 | `kafka` | `localhost:9092` from the host, `kafka:29092` from containers | Kafka in KRaft mode, one node |
 | `kafka-init` | – | Creates `report.created` and `report.created.DLT` (3 partitions each), then exits |
 | `kafka-ui` | http://localhost:8080 | Topics, messages and consumer groups |
+| `s1-write` | http://localhost:8081 | S1 write server (`s1-write/Dockerfile`); see [S1 write server](#s1-write-server) |
 | `client` | http://localhost:3000 | The React app served by Nginx (`client/Dockerfile`) |
 
 - Kafka's auto-create is off, so the only topics are the ones `kafka-init` makes.
-- The `images-data` volume holds the uploaded photos. S1 and S2 both mount it at `/data/images`, so run both containers as the same user (UID) to let S2 read what S1 writes.
+- The `images-data` volume holds the uploaded photos. S1 and S2 both mount it at `/data/images`, so run both containers as the same user (UID) to let S2 read what S1 writes. S1's image runs as UID/GID `10001` (`fixflow`).
 - The client calls S1 and S2 directly from the browser. Their URLs are baked in when the image is built, from the `VITE_S1_URL` and `VITE_S2_URL` build args.
 - The database init script only runs when the `postgres-data` volume is new. After changing it, run `docker compose down -v`.
 
@@ -146,6 +147,76 @@ To add your service, build from the repo root (the Maven build needs the parent 
 ```
 
 mcp-server uses `DB_USER: ${DB_READONLY_USER}` and `DB_PASSWORD: ${DB_READONLY_PASSWORD}` instead.
+
+## S1 write server
+
+`s1-write/` (port 8081) handles login and every command that changes state. It is the only service that runs the Flyway migrations and writes `users`, `machines`, `images` and `reports`.
+
+### Endpoints
+
+| Endpoint | Who | Answers |
+| --- | --- | --- |
+| `POST /auth/login` | everyone | `200 { token, role }`; `400` missing field; `401` wrong username or password |
+| `POST /auth/users` | MANAGER | `201 { id, username, role }`; `400`; `403`; `409` username taken |
+| `POST /reports` (multipart `image`, `machineId`, `description`) | TECHNICIAN, MANAGER | `202 { reportId }`; `400`; `413` over 10 MB; `415` not JPG/PNG; `503` too many uploads |
+| `POST /machines`, `PUT /machines/{id}` | MANAGER | `201` / `200` with the machine; `400`; `403`; `404` |
+| `DELETE /machines/{id}` | MANAGER | `204`; `404`; `409` the machine still has reports |
+| `POST /internal/report-ready` | S2, with `X-Webhook-Secret` | `204`, also for a retry; `400`; `401`; `404` |
+| `GET /actuator/health` | everyone | `{"status":"UP"}`, for the Docker healthcheck |
+
+- Every error is the `ErrorResponse` JSON. A `500` never shows internal details; they are in the log.
+- `401` only for a missing, invalid or expired token; a wrong role gets `403`.
+
+### How an upload works
+
+1. The request thread checks the token, the fields, the size and the format. The format comes from the file's first bytes, not its name.
+2. The upload pool saves the file as `/data/images/<imageId>.jpg|png`. The pool has 4 core threads, a queue of 50 and up to 8 threads; past that, uploads get `503`.
+3. In one transaction it inserts the `images` row and the `PENDING` `reports` row. If that fails, the file is deleted again.
+4. After the commit, `report.created` goes to Kafka with key `reportId` (`@TransactionalEventListener(AFTER_COMMIT)`), and the client gets `202`.
+5. S2 calls `POST /internal/report-ready`, and the report becomes `DONE` or `FAILED` with `completed_at`. Only a `PENDING` report changes, so retries and racing calls are safe.
+
+### The JWT
+
+HS256, signed with `JWT_SECRET`, valid for 8 hours. Claims:
+- `sub`: the username;
+- `uid`: the user's UUID, which S2 uses to show technicians only their own reports;
+- `role`: `TECHNICIAN` or `MANAGER`;
+- `iat` and `exp`.
+
+### Configuration
+
+| Variable | Default | What |
+| --- | --- | --- |
+| `JWT_SECRET` | – (required) | HS256 key, 32+ characters, the same as S2's |
+| `WEBHOOK_SECRET` | – (required) | Checked in S2's `X-Webhook-Secret` header |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `localhost`, `5432`, `fixflow`, `fixflow`, `fixflow` | The shared database |
+| `SPRING_KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Compose sets `kafka:29092` |
+| `IMAGES_DIR` | `/data/images` | Where uploads are saved. From the IDE, use a folder you can write to, e.g. `IMAGES_DIR=./data/images` |
+
+### Run it
+
+From the IDE, with the database and Kafka from Compose:
+
+```bash
+docker compose up -d postgres kafka-init
+JWT_SECRET=change-me-to-at-least-32-characters-long WEBHOOK_SECRET=change-me IMAGES_DIR=./data/images \
+  ./mvnw -pl s1-write spring-boot:run
+```
+
+Or everything in Docker: `docker compose up -d s1-write`. Try it:
+
+```bash
+TOKEN=$(curl -s localhost:8081/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"tech1","password":"fixflow"}' | sed 's/.*"token":"\([^"]*\)".*/\1/')
+curl -s localhost:8081/reports -H "Authorization: Bearer $TOKEN" \
+  -F image=@photo.jpg -F machineId=00000000-0000-4000-8000-000000000102 -F description='Oil leak'
+```
+
+Then open Kafka UI at http://localhost:8080: the `report.created` topic has the event, keyed by the `reportId`.
+
+- Each log line carries the request's ID in brackets, `INFO [3f9c2a1b] …`. Send `X-Request-Id` to choose it.
+- The tests (`./mvnw -pl s1-write -am verify`) start PostgreSQL and Kafka with Testcontainers, so Docker must be running.
+- `UploadFlowEndToEndTest` runs the whole flow through the real server: login, upload, the row and the file, the Kafka message, then the webhook.
 
 ## Workflow
 

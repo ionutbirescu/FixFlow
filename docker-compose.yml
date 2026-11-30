@@ -1,5 +1,6 @@
 # FixFlow local stack: the shared infrastructure and the client.
 # s1-write, s2-read and mcp-server each add their own entry (see "Docker Compose" in the README).
+# s1-write is in; S2 waits for it with condition: service_healthy, since S1 creates the tables.
 # First copy .env.example to .env.
 name: fixflow
 
@@ -89,6 +90,32 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: fixflow
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+
+  # S1 write server at http://localhost:8081: login, uploads, machines, S2's webhook.
+  # Runs the Flyway migrations on startup, saves photos to images-data and publishes report.created.
+  s1-write:
+    build:
+      context: .
+      dockerfile: s1-write/Dockerfile
+    ports:
+      - "8081:8081"
+    environment:
+      DB_HOST: postgres
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      JWT_SECRET: ${JWT_SECRET}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET}
+    volumes:
+      - images-data:/data/images
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    # The image's healthcheck calls GET /actuator/health; other services can wait for service_healthy
+    restart: unless-stopped
 
   # The React app, served by Nginx at http://localhost:3000.
   # The browser calls S1 and S2 directly, so their URLs are the ones the host sees.
