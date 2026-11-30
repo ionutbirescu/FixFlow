@@ -1,5 +1,6 @@
 package com.fixflow.write.report;
 
+import com.fixflow.contracts.event.ReportCreatedEvent;
 import com.fixflow.write.error.ApiException;
 import com.fixflow.write.image.ImageEntity;
 import com.fixflow.write.image.ImageRepository;
@@ -9,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.fixflow.write.config.UploadExecutorConfig;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.http.HttpStatus;
@@ -21,6 +23,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -36,10 +39,12 @@ public class ReportService {
     private final TransactionTemplate transaction;
     private final Clock clock;
     private final TaskExecutor uploadExecutor;
+    private final ApplicationEventPublisher events;
 
     public ReportService(MachineRepository machines, ImageRepository images, ReportRepository reports,
                          ImageStorage storage, TransactionTemplate transaction, Clock clock,
-                         @Qualifier(UploadExecutorConfig.UPLOAD_EXECUTOR) TaskExecutor uploadExecutor) {
+                         @Qualifier(UploadExecutorConfig.UPLOAD_EXECUTOR) TaskExecutor uploadExecutor,
+                         ApplicationEventPublisher events) {
         this.machines = machines;
         this.images = images;
         this.reports = reports;
@@ -47,6 +52,7 @@ public class ReportService {
         this.transaction = transaction;
         this.clock = clock;
         this.uploadExecutor = uploadExecutor;
+        this.events = events;
     }
 
     /**
@@ -65,7 +71,8 @@ public class ReportService {
 
     /**
      * Saves the image to the shared volume as {@code <uuid>.<ext>}, then inserts the {@code images} row and the
-     * {@code PENDING} {@code reports} row in one transaction: either both rows are saved or neither is.
+     * {@code PENDING} {@code reports} row in one transaction: either both rows are saved or neither is. After the
+     * commit, {@code report.created} goes to Kafka.
      *
      * @return the new report's ID
      * @throws ApiException 400 when the machine doesn't exist
@@ -78,12 +85,16 @@ public class ReportService {
         UUID imageId = UUID.randomUUID();
         UUID reportId = UUID.randomUUID();
         Path file = saveFile(imageId, request);
-        Instant now = clock.instant();
+        // Postgres keeps microseconds: the event must carry the same createdAt that S2 will read from the row
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
 
         transaction.executeWithoutResult(status -> {
             images.save(new ImageEntity(imageId, file.toString(), request.imageType().contentType(),
                     request.image().getSize(), now));
             reports.save(new ReportEntity(reportId, request.machineId(), request.userId(), imageId,
+                    request.description(), now));
+            // Held until the commit: ReportCreatedPublisher sends it to Kafka only if the rows are saved
+            events.publishEvent(new ReportCreatedEvent(reportId, imageId, request.machineId(), request.userId(),
                     request.description(), now));
         });
 
