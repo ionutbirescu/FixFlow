@@ -9,6 +9,11 @@ spring:
   flyway:
     # The SQL files live in contracts/src/main/resources/db/migration (on the classpath through contracts).
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      # An image of at most 10 MB plus the two text fields
+      max-file-size: 10MB
+      max-request-size: 11MB
   jpa:
     # Flyway owns the schema; Hibernate only checks that the entities match it.
     hibernate:
@@ -17,12 +22,20 @@ spring:
 
 server:
   port: 8081
+  tomcat:
+    # After refusing an upload over 10 MB, read (and drop) up to this much of the rest of the body, so the
+    # browser gets the 413 instead of a reset connection. Bigger bodies still get the connection closed.
+    max-swallow-size: 50MB
 
 fixflow:
   jwt:
     # Shared with S2, which validates the tokens. At least 32 characters (HS256 needs a 256-bit key).
     secret: ${JWT_SECRET}
     ttl: 8h
+  images:
+    # The shared images-data volume; S2 reads the files from the same path
+    dir: ${IMAGES_DIR:/data/images}
+    max-size: 10MB
   cors:
     # The React client (Vite dev server and the Nginx image both use port 3000)
     allowed-origins: http://localhost:3000
