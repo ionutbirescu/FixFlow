@@ -6,17 +6,22 @@ import com.fixflow.write.config.UploadExecutorConfig;
 import com.fixflow.write.image.ImageRepository;
 import com.fixflow.write.image.ImageStorage;
 import com.fixflow.write.image.ImageType;
+import com.fixflow.contracts.event.KafkaTopics;
+import com.fixflow.contracts.event.ReportCreatedEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,9 +29,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 
-/** How {@link ReportService} saves an upload: on the upload pool, and both rows or neither. */
+/** How {@link ReportService} saves an upload: on the upload pool, both rows or neither, then the Kafka event. */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
 class ReportPersistenceTest {
@@ -45,6 +54,13 @@ class ReportPersistenceTest {
 
     @MockitoSpyBean
     private ImageStorage storage;
+
+    @SuppressWarnings("rawtypes") // the auto-configured bean is a KafkaTemplate<?, ?>
+    @MockitoSpyBean
+    private KafkaTemplate kafka;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Autowired
     @Qualifier(UploadExecutorConfig.UPLOAD_EXECUTOR)
@@ -74,6 +90,7 @@ class ReportPersistenceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void whenTheReportInsertFailsTheImageRowIsRolledBackToo() {
         long imagesBefore = images.count();
         long reportsBefore = reports.count();
@@ -85,6 +102,27 @@ class ReportPersistenceTest {
         }
         assertThat(images.count()).isEqualTo(imagesBefore);
         assertThat(reports.count()).isEqualTo(reportsBefore);
+        // Rolled back, so nothing goes to Kafka
+        verify(kafka, never()).send(anyString(), anyString(), any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void publishesReportCreatedOnlyAfterTheCommit() {
+        AtomicBoolean rowVisibleWhenSent = new AtomicBoolean();
+        doAnswer(invocation -> {
+            UUID reportId = UUID.fromString(invocation.getArgument(1));
+            // Another connection already sees the report: the transaction has committed
+            rowVisibleWhenSent.set(jdbc.queryForObject("SELECT count(*) FROM reports WHERE id = ?", Long.class, reportId) == 1);
+            return invocation.callRealMethod();
+        }).when(kafka).send(anyString(), anyString(), any());
+        try {
+            UUID reportId = reportService.create(newReport());
+            verify(kafka).send(eq(KafkaTopics.REPORT_CREATED), eq(reportId.toString()), any(ReportCreatedEvent.class));
+            assertThat(rowVisibleWhenSent).isTrue();
+        } finally {
+            reset(kafka);
+        }
     }
 
     private static NewReport newReport() {

@@ -7,6 +7,7 @@ import com.fixflow.write.image.ImageStorage;
 import com.fixflow.write.image.ImageType;
 import com.fixflow.write.machine.MachineRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -37,7 +38,7 @@ class ReportServicePoolTest {
 
             ReportService service = new ReportService(mock(MachineRepository.class), mock(ImageRepository.class),
                     mock(ReportRepository.class), mock(ImageStorage.class), mock(TransactionTemplate.class),
-                    Clock.systemUTC(), pool);
+                    Clock.systemUTC(), pool, mock(ApplicationEventPublisher.class));
             NewReport report = new NewReport(UUID.randomUUID(), UUID.randomUUID(), "Leak",
                     new MockMultipartFile("image", "a.png", "image/png", TestImages.PNG), ImageType.PNG);
 
