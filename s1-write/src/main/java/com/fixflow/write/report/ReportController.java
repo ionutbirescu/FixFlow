@@ -19,6 +19,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 @RestController
 public class ReportController {
@@ -40,15 +41,17 @@ public class ReportController {
      * image that is not a JPG or PNG.
      */
     @PostMapping(path = "/reports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<CreateReportResponse> create(
+    public CompletableFuture<ResponseEntity<CreateReportResponse>> create(
             @RequestPart(name = "image", required = false) MultipartFile image,
             @RequestParam(name = "machineId", required = false) String machineId,
             @RequestParam(name = "description", required = false) String description,
             @AuthenticationPrincipal Jwt jwt) {
         NewReport request = new NewReport(
                 userId(jwt), parseMachineId(machineId), checkDescription(description), image, checkImage(image));
-        UUID reportId = reportService.create(request);
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(new CreateReportResponse(reportId));
+        // Checked on the request thread (cheap); saved on the upload pool. The 202 is sent once the rows are
+        // committed, so the client can poll S2 for the report straight away.
+        return reportService.createAsync(request)
+                .thenApply(reportId -> ResponseEntity.status(HttpStatus.ACCEPTED).body(new CreateReportResponse(reportId)));
     }
 
     private ImageType checkImage(MultipartFile image) {

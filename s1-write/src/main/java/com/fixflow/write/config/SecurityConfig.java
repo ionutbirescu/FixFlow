@@ -3,6 +3,7 @@ package com.fixflow.write.config;
 import com.fixflow.contracts.model.Role;
 import com.fixflow.write.auth.JwtService;
 import com.fixflow.write.error.ErrorResponseWriter;
+import jakarta.servlet.DispatcherType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -56,6 +57,8 @@ public class SecurityConfig {
                 .formLogin(form -> form.disable())
                 .logout(logout -> logout.disable())
                 .authorizeHttpRequests(auth -> auth
+                        // The second dispatch of an async request (uploads) and error pages were already authorized
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll() // CORS preflights
                         .requestMatchers("/error").permitAll()
                         // Login is the only endpoint open to everyone
