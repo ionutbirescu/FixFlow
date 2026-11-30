@@ -45,6 +45,15 @@ public class MachineEntity {
         this.serviceIntervalDays = serviceIntervalDays;
     }
 
+    /** Replaces every editable field ({@code PUT /machines/{id}}). */
+    public void update(String name, String model, String location, LocalDate installedAt, int serviceIntervalDays) {
+        this.name = name;
+        this.model = model;
+        this.location = location;
+        this.installedAt = installedAt;
+        this.serviceIntervalDays = serviceIntervalDays;
+    }
+
     public UUID getId() {
         return id;
     }

@@ -48,6 +48,9 @@ fixflow:
     # Shared with S2, which validates the tokens. At least 32 characters (HS256 needs a 256-bit key).
     secret: ${JWT_SECRET}
     ttl: 8h
+  webhook:
+    # S2 sends it in X-Webhook-Secret on POST /internal/report-ready
+    secret: ${WEBHOOK_SECRET}
   images:
     # The shared images-data volume; S2 reads the files from the same path
     dir: ${IMAGES_DIR:/data/images}
