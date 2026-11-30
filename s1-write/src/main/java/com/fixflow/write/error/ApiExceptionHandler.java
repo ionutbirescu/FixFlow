@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /** Turns exceptions from the controllers into the standard {@link ErrorResponse} JSON. */
@@ -33,6 +34,12 @@ public class ApiExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<ErrorResponse> handleUploadTooLarge(MaxUploadSizeExceededException e, HttpServletRequest request) {
         return respond(request, HttpStatus.PAYLOAD_TOO_LARGE, "The image is larger than 10 MB");
+    }
+
+    /** An upload waited longer than {@code spring.mvc.async.request-timeout} for the upload pool. */
+    @ExceptionHandler(AsyncRequestTimeoutException.class)
+    ResponseEntity<ErrorResponse> handleAsyncTimeout(AsyncRequestTimeoutException e, HttpServletRequest request) {
+        return respond(request, HttpStatus.SERVICE_UNAVAILABLE, "The server is busy. Try again in a moment.");
     }
 
     private ResponseEntity<ErrorResponse> respond(HttpServletRequest request, HttpStatus status, String message) {

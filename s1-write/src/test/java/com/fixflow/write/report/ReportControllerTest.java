@@ -16,6 +16,11 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultHandler;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
 import java.nio.file.Files;
@@ -23,6 +28,7 @@ import java.nio.file.Path;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -56,7 +62,7 @@ class ReportControllerTest {
 
     @Test
     void savesThePhotoAndAPendingReportAndAnswers202() throws Exception {
-        String body = mvc.perform(upload(image("leak.png", "image/png", TestImages.PNG), CNC_LATHE, "  Oil leak under the press  "))
+        String body = send(upload(image("leak.png", "image/png", TestImages.PNG), CNC_LATHE, "  Oil leak under the press  "))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.reportId").isString())
                 .andReturn().getResponse().getContentAsString();
@@ -80,7 +86,7 @@ class ReportControllerTest {
 
     @Test
     void acceptsAJpegAndSavesItAsJpg() throws Exception {
-        String body = mvc.perform(upload(image("photo.jpeg", "image/jpeg", TestImages.JPEG), CNC_LATHE, "Loose belt"))
+        String body = send(upload(image("photo.jpeg", "image/jpeg", TestImages.JPEG), CNC_LATHE, "Loose belt"))
                 .andExpect(status().isAccepted())
                 .andReturn().getResponse().getContentAsString();
         UUID reportId = UUID.fromString(objectMapper.readTree(body).get("reportId").asText());
@@ -92,14 +98,14 @@ class ReportControllerTest {
 
     @Test
     void aManagerCanUploadToo() throws Exception {
-        mvc.perform(upload(image("a.png", "image/png", TestImages.PNG), CNC_LATHE, "Noise").header(HttpHeaders.AUTHORIZATION, tokens.manager()))
+        send(upload(image("a.png", "image/png", TestImages.PNG), CNC_LATHE, "Noise").header(HttpHeaders.AUTHORIZATION, tokens.manager()))
                 .andExpect(status().isAccepted());
     }
 
     @Test
     void refusesAGifWith415() throws Exception {
         long before = reports.count();
-        mvc.perform(upload(image("anim.gif", "image/gif", TestImages.GIF), CNC_LATHE, "Leak"))
+        send(upload(image("anim.gif", "image/gif", TestImages.GIF), CNC_LATHE, "Leak"))
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.status").value(415))
                 .andExpect(jsonPath("$.message").value("The image must be a JPG or PNG"));
@@ -108,52 +114,52 @@ class ReportControllerTest {
 
     @Test
     void readsTheFormatFromTheBytesNotTheName() throws Exception {
-        mvc.perform(upload(image("notes.png", "image/png", "just some text".getBytes()), CNC_LATHE, "Leak"))
+        send(upload(image("notes.png", "image/png", "just some text".getBytes()), CNC_LATHE, "Leak"))
                 .andExpect(status().isUnsupportedMediaType());
     }
 
     @Test
     void refusesAnImageOver10MbWith413() throws Exception {
-        mvc.perform(upload(image("big.png", "image/png", TestImages.png(10 * 1024 * 1024 + 1)), CNC_LATHE, "Leak"))
+        send(upload(image("big.png", "image/png", TestImages.png(10 * 1024 * 1024 + 1)), CNC_LATHE, "Leak"))
                 .andExpect(status().isPayloadTooLarge())
                 .andExpect(jsonPath("$.message").value("The image is larger than 10 MB"));
     }
 
     @Test
     void acceptsAnImageOfExactly10Mb() throws Exception {
-        mvc.perform(upload(image("big.png", "image/png", TestImages.png(10 * 1024 * 1024)), CNC_LATHE, "Leak"))
+        send(upload(image("big.png", "image/png", TestImages.png(10 * 1024 * 1024)), CNC_LATHE, "Leak"))
                 .andExpect(status().isAccepted());
     }
 
     @Test
     void aMissingOrEmptyImageIs400() throws Exception {
-        mvc.perform(upload(null, CNC_LATHE, "Leak"))
+        send(upload(null, CNC_LATHE, "Leak"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("image is required: a JPG or PNG photo of the machine"));
-        mvc.perform(upload(image("empty.png", "image/png", new byte[0]), CNC_LATHE, "Leak"))
+        send(upload(image("empty.png", "image/png", new byte[0]), CNC_LATHE, "Leak"))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
     void aMissingInvalidOrUnknownMachineIs400() throws Exception {
-        mvc.perform(upload(image("a.png", "image/png", TestImages.PNG), null, "Leak"))
+        send(upload(image("a.png", "image/png", TestImages.PNG), null, "Leak"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("machineId is required"));
-        mvc.perform(upload(image("a.png", "image/png", TestImages.PNG), "not-a-uuid", "Leak"))
+        send(upload(image("a.png", "image/png", TestImages.PNG), "not-a-uuid", "Leak"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("machineId must be a UUID"));
         String unknown = UUID.randomUUID().toString();
-        mvc.perform(upload(image("a.png", "image/png", TestImages.PNG), unknown, "Leak"))
+        send(upload(image("a.png", "image/png", TestImages.PNG), unknown, "Leak"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Machine " + unknown + " not found"));
     }
 
     @Test
     void aBlankOrTooLongDescriptionIs400() throws Exception {
-        mvc.perform(upload(image("a.png", "image/png", TestImages.PNG), CNC_LATHE, "   "))
+        send(upload(image("a.png", "image/png", TestImages.PNG), CNC_LATHE, "   "))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("description is required"));
-        mvc.perform(upload(image("a.png", "image/png", TestImages.PNG), CNC_LATHE, "x".repeat(2001)))
+        send(upload(image("a.png", "image/png", TestImages.PNG), CNC_LATHE, "x".repeat(2001)))
                 .andExpect(status().isBadRequest());
     }
 
@@ -162,6 +168,32 @@ class ReportControllerTest {
         MockMultipartHttpServletRequestBuilder request = multipart("/reports");
         request.file(image("a.png", "image/png", TestImages.PNG)).param("machineId", CNC_LATHE).param("description", "Leak");
         mvc.perform(request).andExpect(status().isUnauthorized());
+    }
+
+    /** Performs the request and, when the controller went async (the upload pool), the second dispatch too. */
+    private ResultActions send(RequestBuilder request) throws Exception {
+        MvcResult result = mvc.perform(request).andReturn();
+        if (result.getRequest().isAsyncStarted()) {
+            return mvc.perform(asyncDispatch(result));
+        }
+        return new ResultActions() {
+            @Override
+            public ResultActions andExpect(ResultMatcher matcher) throws Exception {
+                matcher.match(result);
+                return this;
+            }
+
+            @Override
+            public ResultActions andDo(ResultHandler handler) throws Exception {
+                handler.handle(result);
+                return this;
+            }
+
+            @Override
+            public MvcResult andReturn() {
+                return result;
+            }
+        };
     }
 
     private MockMultipartHttpServletRequestBuilder upload(MockMultipartFile image, String machineId, String description) {

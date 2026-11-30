@@ -16,6 +16,15 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -37,6 +46,26 @@ class ReportUploadOverHttpTest {
         ResponseEntity<String> response = post(TestImages.PNG);
         assertThat(response.getStatusCode().value()).isEqualTo(202);
         assertThat(response.getBody()).contains("\"reportId\"");
+    }
+
+    @Test
+    void handlesManyParallelUploads() throws Exception {
+        int uploads = 30;
+        List<Callable<ResponseEntity<String>>> calls = new ArrayList<>();
+        for (int i = 0; i < uploads; i++) {
+            calls.add(() -> post(TestImages.png(200_000)));
+        }
+        ExecutorService clients = Executors.newFixedThreadPool(uploads);
+        try {
+            Set<String> reportIds = new HashSet<>();
+            for (Future<ResponseEntity<String>> response : clients.invokeAll(calls)) {
+                assertThat(response.get().getStatusCode().value()).isEqualTo(202);
+                reportIds.add(response.get().getBody());
+            }
+            assertThat(reportIds).hasSize(uploads);
+        } finally {
+            clients.shutdownNow();
+        }
     }
 
     @Test
