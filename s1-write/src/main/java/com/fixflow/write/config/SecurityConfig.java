@@ -1,5 +1,6 @@
 package com.fixflow.write.config;
 
+import com.fixflow.contracts.model.Role;
 import com.fixflow.write.auth.JwtService;
 import com.fixflow.write.error.ErrorResponseWriter;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -25,14 +26,25 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * Stateless JWT security for S1. {@code POST /auth/login} is open; every other endpoint needs a valid
- * {@code Authorization: Bearer} token issued by {@link JwtService}. A missing, invalid or expired token gets
- * {@code 401}; the client signs the user out on it, so nothing else answers {@code 401}.
+ * Stateless JWT security for S1, with the role rules for every endpoint in one place.
+ *
+ * <ul>
+ *   <li>{@code POST /auth/login}: everyone</li>
+ *   <li>{@code POST /auth/users}, {@code POST /machines}, {@code PUT} and {@code DELETE /machines/{id}}: MANAGER</li>
+ *   <li>{@code POST /reports}: TECHNICIAN or MANAGER</li>
+ *   <li>anything else: any valid token</li>
+ * </ul>
+ *
+ * A missing, invalid or expired token gets {@code 401}; the client signs the user out on it, so a logged-in user
+ * without the right role gets {@code 403} instead.
  */
 @Configuration
 @EnableWebSecurity
 @EnableConfigurationProperties({JwtProperties.class, CorsProperties.class})
 public class SecurityConfig {
+
+    private static final String MANAGER = Role.MANAGER.name();
+    private static final String TECHNICIAN = Role.TECHNICIAN.name();
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ErrorResponseWriter errors) throws Exception {
@@ -45,8 +57,17 @@ public class SecurityConfig {
                 .logout(logout -> logout.disable())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll() // CORS preflights
-                        .requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
                         .requestMatchers("/error").permitAll()
+                        // Login is the only endpoint open to everyone
+                        .requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
+                        // Managers create accounts and manage machines
+                        .requestMatchers(HttpMethod.POST, "/auth/users").hasRole(MANAGER)
+                        .requestMatchers(HttpMethod.POST, "/machines").hasRole(MANAGER)
+                        .requestMatchers(HttpMethod.PUT, "/machines/*").hasRole(MANAGER)
+                        .requestMatchers(HttpMethod.DELETE, "/machines/*").hasRole(MANAGER)
+                        // Both roles upload reports
+                        .requestMatchers(HttpMethod.POST, "/reports").hasAnyRole(TECHNICIAN, MANAGER)
+                        // Anything else needs a valid token; unknown paths then get 404
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
