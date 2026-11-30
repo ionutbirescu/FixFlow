@@ -4,14 +4,10 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
- * Also scans {@code com.fixflow.agent} (the Gemini AI service from {@code ai-agent}) and
- * {@code com.fixflow.contracts} (the mock AI service), so the active Spring profile picks one.
+ * Scans {@code com.fixflow} so {@code MockAiReportService} ({@code mock} profile) and
+ * {@code GeminiAiReportService} ({@code gemini} profile) are discovered alongside {@code s2-read}.
  */
-@SpringBootApplication(scanBasePackages = {
-        "com.fixflow.read",
-        "com.fixflow.agent",
-        "com.fixflow.contracts"
-})
+@SpringBootApplication(scanBasePackages = "com.fixflow")
 public class ReadServerApplication {
 
     public static void main(String[] args) {
