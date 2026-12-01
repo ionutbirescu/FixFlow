@@ -19,6 +19,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -91,15 +92,23 @@ class ReportPersistenceTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void whenTheReportInsertFailsTheImageRowIsRolledBackToo() {
+    void whenTheReportInsertFailsTheImageRowIsRolledBackAndTheFileDeleted() throws Exception {
         long imagesBefore = images.count();
         long reportsBefore = reports.count();
+        AtomicReference<Path> savedFile = new AtomicReference<>();
+        doAnswer(invocation -> {
+            Path file = (Path) invocation.callRealMethod();
+            savedFile.set(file);
+            return file;
+        }).when(storage).save(any(), any(), any());
         doThrow(new IllegalStateException("database down")).when(reports).save(any());
         try {
             assertThatThrownBy(() -> reportService.create(newReport())).hasMessage("database down");
         } finally {
-            reset(reports);
+            reset(reports, storage);
         }
+        // The file was written, then deleted when the transaction failed
+        assertThat(savedFile.get()).isNotNull().doesNotExist();
         assertThat(images.count()).isEqualTo(imagesBefore);
         assertThat(reports.count()).isEqualTo(reportsBefore);
         // Rolled back, so nothing goes to Kafka
