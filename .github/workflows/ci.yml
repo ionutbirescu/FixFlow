@@ -60,3 +60,5 @@ jobs:
         run: docker compose --env-file .env.example config --quiet
       - name: Build the client image
         run: docker compose --env-file .env.example build client
+      - name: Build the S1 image
+        run: docker compose --env-file .env.example build s1-write

@@ -43,6 +43,17 @@ server:
     # browser gets the 413 instead of a reset connection. Bigger bodies still get the connection closed.
     max-swallow-size: 50MB
 
+management:
+  endpoints:
+    web:
+      exposure:
+        # Only the health check (open, for Docker); nothing else of the actuator is reachable
+        include: health
+  endpoint:
+    health:
+      # Just UP or DOWN, no details for anonymous callers
+      show-details: never
+
 fixflow:
   jwt:
     # Shared with S2, which validates the tokens. At least 32 characters (HS256 needs a 256-bit key).

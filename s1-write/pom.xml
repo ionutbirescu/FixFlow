@@ -24,6 +24,12 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
+        <!-- GET /actuator/health, for the Compose healthcheck -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
         <!-- Auth: S1 issues the HS256 JWTs (Nimbus, through the resource server starter) and validates them on its own endpoints -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

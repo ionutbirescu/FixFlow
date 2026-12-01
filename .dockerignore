@@ -1,0 +1,11 @@
+# Build context of the backend images (docker build from the repo root).
+# The client image uses client/ as its context, with its own .dockerignore.
+.git
+.github
+.idea
+.vscode
+**/target
+client
+docker
+.env
+*.md

@@ -34,7 +34,7 @@ import java.util.List;
  * Stateless JWT security for S1, with the role rules for every endpoint in one place.
  *
  * <ul>
- *   <li>{@code POST /auth/login}: everyone</li>
+ *   <li>{@code POST /auth/login}, {@code GET /actuator/health}: everyone</li>
  *   <li>{@code POST /auth/users}, {@code POST /machines}, {@code PUT} and {@code DELETE /machines/{id}}: MANAGER</li>
  *   <li>{@code POST /reports}: TECHNICIAN or MANAGER</li>
  *   <li>{@code /internal/**} (S2's webhook): the {@code X-Webhook-Secret} header, see {@link #internalFilterChain}</li>
@@ -94,8 +94,9 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll() // CORS preflights
                         .requestMatchers("/error").permitAll()
-                        // Login is the only endpoint open to everyone
+                        // Login is the only endpoint open to everyone, plus the health check for Docker
                         .requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         // Managers create accounts and manage machines
                         .requestMatchers(HttpMethod.POST, "/auth/users").hasRole(MANAGER)
                         .requestMatchers(HttpMethod.POST, "/machines").hasRole(MANAGER)
