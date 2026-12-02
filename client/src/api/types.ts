@@ -53,3 +53,14 @@ export const MAINTENANCE_TYPES = ['PREVENTIVE', 'CORRECTIVE', 'INSPECTION'] as c
  */
 export const MAX_MACHINE_TEXT_LENGTH = 100
 export const MAX_SERVICE_INTERVAL_DAYS = 3650
+
+/**
+ * S1's rules for `CreateUserRequest`, beyond the spec's. The username, once trimmed, is 3 to 50 letters, digits, dots,
+ * dashes or underscores. The password is at least 6 characters and at most 72 bytes in UTF-8, BCrypt's limit.
+ * Otherwise S1 answers 400.
+ */
+export const USERNAME_PATTERN = /^[A-Za-z0-9._-]{3,50}$/
+export const MIN_USERNAME_LENGTH = 3
+export const MAX_USERNAME_LENGTH = 50
+export const MIN_PASSWORD_LENGTH = 6
+export const MAX_PASSWORD_BYTES = 72

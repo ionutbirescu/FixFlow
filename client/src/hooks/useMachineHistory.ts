@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { errorMessage, isApiError } from '../api/errors'
 import { getMachineHistory } from '../api/machines'
 import type { MaintenanceEventDto } from '../api/types'
@@ -10,13 +10,15 @@ export type MachineHistoryState =
   | { status: 'ready'; events: MaintenanceEventDto[] }
 
 /** A machine's maintenance log, newest first (`GET /machines/{id}/history` on S2). */
-export function useMachineHistory(id: string): MachineHistoryState {
-  const [state, setState] = useState<{ id: string; value: MachineHistoryState } | null>(null)
+export function useMachineHistory(id: string): MachineHistoryState & { retry(): void } {
+  const [attempt, setAttempt] = useState(0)
+  const [state, setState] = useState<{ key: string; value: MachineHistoryState } | null>(null)
+  const key = `${id}#${attempt}`
 
   useEffect(() => {
     const controller = new AbortController()
     getMachineHistory(id, { signal: controller.signal }).then(
-      (events) => setState({ id, value: { status: 'ready', events } }),
+      (events) => setState({ key, value: { status: 'ready', events } }),
       (error: unknown) => {
         if (controller.signal.aborted) return
         // 400: not even a UUID
@@ -24,12 +26,13 @@ export function useMachineHistory(id: string): MachineHistoryState {
           isApiError(error, 404) || isApiError(error, 400)
             ? { status: 'not-found' }
             : { status: 'error', message: errorMessage(error, "Couldn't load the maintenance history.") }
-        setState({ id, value })
+        setState({ key, value })
       },
     )
     return () => controller.abort()
-  }, [id])
+  }, [id, key])
 
-  // A result for another machine is stale: this one is still loading
-  return state?.id === id ? state.value : { status: 'loading' }
+  const retry = useCallback(() => setAttempt((count) => count + 1), [])
+  // A result for another machine, or from before a retry, is stale: this one is still loading
+  return { ...(state?.key === key ? state.value : { status: 'loading' }), retry }
 }

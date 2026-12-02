@@ -282,7 +282,9 @@ code {
   margin-bottom: 1.1rem;
 }
 
-.field > span {
+.field > span,
+.field > label,
+.field > legend {
   color: var(--muted);
   font: 700 0.85rem / 1 var(--display);
   letter-spacing: 0.14em;
@@ -326,13 +328,14 @@ code {
   resize: vertical;
 }
 
-/* Our own arrow, drawn in the theme's muted text colour: two triangles side by side */
+/* Our own arrow, drawn in the theme's muted text colour: two triangles side by side. Whole pixels, so the
+   two halves meet without a seam at any width. */
 .field select {
   appearance: none;
   padding-right: 2.75rem;
   background:
-    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 1.35rem center / 0.4rem 0.4rem no-repeat,
-    linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right 0.95rem center / 0.4rem 0.4rem no-repeat,
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 22px center / 8px 8px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right 14px center / 8px 8px no-repeat,
     var(--well);
   cursor: pointer;
 }
@@ -872,6 +875,58 @@ main.page-message {
   margin: 2rem 0 0;
 }
 
+/* Loading, empty and failed: the states of a page before it has data to show (src/components/PageStates.tsx) */
+
+/* Fades in after a moment, so an answer that comes quickly doesn't make the page flicker */
+.loading {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 22rem;
+  margin: 0.5rem 0 1.5rem;
+  color: var(--muted);
+  animation: appear 0.2s 0.3s both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Like a game's empty save list: a dashed frame with the reason and the way forward */
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  margin: 0.5rem 0 1.5rem;
+  padding: 2.5rem 1.5rem;
+  border: 2px dashed var(--tint-strong);
+  text-align: center;
+}
+
+.empty-state-title {
+  margin: 0;
+  font: italic 800 1.5rem / 1.1 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.empty-state-text {
+  max-width: 34rem;
+  margin: 0;
+  color: var(--muted);
+}
+
+.empty-state-action {
+  margin-top: 0.6rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading {
+    animation: none;
+  }
+}
+
 /* Page header: the title and its line on the left, the page's actions on the right */
 
 .page-head {
@@ -1028,6 +1083,7 @@ main.page-message {
 /* Machine form and delete */
 
 .machine-form,
+.user-form,
 .danger-zone {
   max-width: 40rem;
 }
@@ -1046,6 +1102,101 @@ main.page-message {
 
 .danger-zone .notice-row .form-actions {
   margin: 0;
+}
+
+/* Add user */
+
+/* A group of fields under one title, laid out like a single field */
+fieldset.field {
+  min-width: 0;
+  margin: 0 0 1.1rem;
+  padding: 0;
+  border: 0;
+}
+
+/* A legend sits outside the fieldset's grid, so the gap doesn't reach it */
+.field > legend {
+  margin-bottom: 0.4rem;
+  padding: 0;
+}
+
+/* An input with a button at its end: Show/Hide on the password */
+.input-with-button {
+  display: flex;
+}
+
+.input-with-button input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Wide enough for Show and Hide, so the input doesn't move when it changes */
+.input-with-button .button {
+  min-width: 5.5rem;
+  min-height: 3rem;
+}
+
+/* The role, as two cards with the role's colour down the side, as on the role tag */
+.role-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.75rem;
+}
+
+.role-choice {
+  --role: var(--teal);
+
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.3rem 0.75rem;
+  padding: 0.85rem 1rem;
+  border-left: 5px solid var(--role);
+  background: var(--well);
+  cursor: pointer;
+}
+
+.role-choice[data-role='MANAGER'] {
+  --role: var(--gold);
+}
+
+.role-choice:hover {
+  background: var(--tint-strong);
+}
+
+/* The chosen one is framed in the text colour; the role colours are too light by day to show it alone */
+.role-choice:has(input:checked) {
+  background: var(--tint-strong);
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+.role-choice:has(input:focus-visible) {
+  outline: 2px solid var(--pink);
+  outline-offset: 2px;
+}
+
+.role-choice input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--pink);
+}
+
+.role-choice input:focus-visible {
+  outline: none;
+}
+
+.role-choice-name {
+  font: 700 1.1rem / 1.1 var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.role-choice-hint {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.4;
 }
 
 /* Narrow screens: each table row becomes a card, the main cell across the top */

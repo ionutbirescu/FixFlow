@@ -4,6 +4,7 @@ import { errorMessage } from '../api/errors'
 import { listReports, POLL_INTERVAL_MS } from '../api/reports'
 import { type ListReportsQuery, REPORT_STATUSES, type ReportStatus, type ReportSummaryPage } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
+import { EmptyState, Loading, LoadError } from '../components/PageStates'
 import { Pagination } from '../components/Pagination'
 import { SeverityBadge, StatusBadge } from '../components/ReportBadges'
 import { formatDateTime } from '../format'
@@ -114,23 +115,12 @@ export function ReportsPage() {
         )}
       </form>
 
-      {error && (
-        <div className="notice notice-error notice-row" role="alert">
-          <span>{error}</span>
-          <button className="button button-small" type="button" onClick={retry}>
-            Try again
-          </button>
-        </div>
-      )}
+      {error && <LoadError message={error} onRetry={retry} />}
 
       {!page ? (
-        !error && (
-          <p className="muted" role="status">
-            Loading the reports…
-          </p>
-        )
+        !error && <Loading>Loading the reports…</Loading>
       ) : page.content.length === 0 ? (
-        <EmptyList page={page} filtered={filtered} firstPage={pageLink(1)} lastPage={pageLink(page.totalPages)} />
+        <EmptyList page={page} filtered={filtered} lastPage={pageLink(page.totalPages)} />
       ) : (
         <div className="list-results" aria-busy={loading}>
           <p className="list-count muted" role="status">
@@ -159,7 +149,9 @@ export function ReportsPage() {
                       {report.description}
                     </Link>
                   </td>
-                  <td className="cell-machine">{machineNames.get(report.machineId) ?? '…'}</td>
+                  <td className="cell-machine">
+                    {machineNames.get(report.machineId) ?? (machines.status === 'loading' ? '…' : 'Unknown machine')}
+                  </td>
                   <td className="cell-date">
                     <time dateTime={report.createdAt}>{formatDateTime(report.createdAt)}</time>
                   </td>
@@ -187,22 +179,41 @@ export function ReportsPage() {
   )
 }
 
-function EmptyList(props: { page: ReportSummaryPage; filtered: boolean; firstPage: string; lastPage: string }) {
-  const { page, filtered, firstPage, lastPage } = props
+function EmptyList({ page, filtered, lastPage }: { page: ReportSummaryPage; filtered: boolean; lastPage: string }) {
   if (page.totalElements > 0) {
     // ?page= past the end, e.g. from an old link
     return (
-      <p className="notice">
-        There's no page {page.page + 1}. <Link to={lastPage}>Go to the last page</Link> or{' '}
-        <Link to={firstPage}>the first</Link>.
-      </p>
+      <EmptyState
+        title={`There's no page ${page.page + 1}`}
+        action={
+          <Link className="button" to={lastPage}>
+            Go to page {page.totalPages}
+          </Link>
+        }
+      >
+        {page.totalPages === 1 ? 'All the reports fit on one page.' : `The reports fit on ${page.totalPages} pages.`}
+      </EmptyState>
     )
   }
-  if (filtered) return <p className="notice">No reports match these filters.</p>
+  if (filtered) {
+    // "Clear filters" is right above, next to the filters
+    return (
+      <EmptyState title="No matching reports">
+        No report matches these filters. Try a wider range of days, another status or another machine.
+      </EmptyState>
+    )
+  }
   return (
-    <p className="notice">
-      No reports yet. <Link to="/reports/new">Report a fault</Link> to start.
-    </p>
+    <EmptyState
+      title="No reports yet"
+      action={
+        <Link className="button button-primary" to="/reports/new">
+          Report a fault
+        </Link>
+      }
+    >
+      Photograph a faulty machine and describe it. The AI suggests what to do, and the report shows up here.
+    </EmptyState>
   )
 }
 

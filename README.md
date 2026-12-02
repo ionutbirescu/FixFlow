@@ -92,7 +92,7 @@ npm run dev:mock   # the same, with a mock API in the browser: no backend needed
 npm test           # Vitest
 ```
 
-See [`client/README.md`](client/README.md) for how the client is organized.
+See [`client/README.md`](client/README.md) for how the client is organized, and [Run it and demo it](#run-it-and-demo-it) for the demo.
 
 ## Docker Compose
 
@@ -147,6 +147,81 @@ To add your service, build from the repo root (the Maven build needs the parent 
 ```
 
 mcp-server uses `DB_USER: ${DB_READONLY_USER}` and `DB_PASSWORD: ${DB_READONLY_PASSWORD}` instead.
+
+## Run it and demo it
+
+Two ways to run FixFlow for a demo. Rehearse with the first; present with the second once every service is in.
+
+| | Client only, with the mock API | The whole system |
+| --- | --- | --- |
+| Needs | Node.js | Docker, a filled-in `.env`, and a Gemini API key for the real AI |
+| The AI | The mock's keyword rules, done 4 s after the upload | Gemini through S2 (profile `gemini`), or the same keyword rules (profile `mock`) |
+| Data | Seeded like `V2__seed.sql`, plus 5 reports. A reload resets it | Kept in Postgres. `docker compose down -v` resets it |
+
+**Client only, with the mock API:**
+
+```bash
+cd client
+npm install
+npm run dev:mock    # http://localhost:3000
+```
+
+**The whole system:**
+
+```bash
+cp .env.example .env              # fill in JWT_SECRET, WEBHOOK_SECRET and GEMINI_API_KEY
+docker compose up -d --build      # build and start everything in docker-compose.yml
+docker compose ps                 # wait until every service is up; kafka-init exits once the topics exist
+```
+
+S2 (`s2-read`) and the MCP server (`mcp-server`) join `docker-compose.yml` with their packages' delivery tasks. A service that isn't in it yet can run from the IDE instead (see [Build and run](#build-and-run)), against the Compose database and Kafka.
+
+Before you start, check that both servers answer:
+
+```bash
+curl -s localhost:8081/actuator/health                            # S1: {"status":"UP"}
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8082/machines  # S2: 401, so it's up and wants a token
+```
+
+Then open http://localhost:3000, and Kafka UI at http://localhost:8080.
+
+- S2 runs the AI with Gemini under `SPRING_PROFILES_ACTIVE=gemini`, and with the keyword rules under `mock`, which needs no API key.
+- The client image calls `localhost:8081` and `localhost:8082`, baked in when it's built. To demo from another computer, rebuild it with `VITE_S1_URL` and `VITE_S2_URL` (the build args of `client` in `docker-compose.yml`) set to addresses that computer can reach. Then allow the client's new origin on both servers with `FIXFLOW_CORS_ALLOWED_ORIGINS`.
+
+### Demo script
+
+About 10 minutes. Steps 1 to 9 are the end-to-end flow: login → upload → report shown in the UI. *Whole system* marks steps that need it; the rest work in both setups.
+
+| # | Do | What happens |
+| --- | --- | --- |
+| 1 | Open http://localhost:3000 and sign in as `tech1`, password `fixflow`. | The Reports list. With the mock API, tech1 already has 4 reports; on a new database, "No reports yet" invites the first one. |
+| 2 | Open **Machines**. | When each machine is next due: Hydraulic Press 02 is overdue by 70 days (red), Conveyor Belt 03 and Air Compressor 04 are due within 10 days (gold). |
+| 3 | Open **Hydraulic Press 02**. | Its history: the cylinder seal was replaced, and the last inspection found oil seeping again. |
+| 4 | Click **Report a fault**. | The new report form, with Hydraulic Press 02 already picked. |
+| 5 | Pick a GIF, or a photo over 10 MB. | Refused before anything is uploaded, with the reason under the field. |
+| 6 | Pick a JPG or PNG, describe it as "Oil leak under the main cylinder again", and click **Send report**. | A preview of the photo, then the report page: *Pending*, with a loading bar. |
+| 7 | *Whole system:* while it's pending, open Kafka UI → Topics → `report.created` → Messages. | The `report.created` event, keyed by the report's ID. Consumers shows the `s2-readers` group. |
+| 8 | Wait on the report page. | It turns *Done* by itself, without a reload: the severity, the AI's report, the recommendations and the next service date. The mock takes 4 s and rates a leak High; Gemini usually answers within 30 s and decides for itself. |
+| 9 | Open **Reports**. | The new report at the top of the list. |
+| 10 | Sign out, and sign in as `manager1`, password `fixflow`. | A gold Manager tag and an Add user tab. Reports shows everyone's reports. |
+| 11 | Filter by Status *Done* and Machine *Hydraulic Press 02*, reload the page, then click **Clear filters**. | The list narrows, the filters are in the address and survive the reload, and Clear brings everything back. |
+| 12 | In **Machines**, click **Add machine**: Lathe 06, Haas ST-20, Hall C, installed today, service every 30 days. | Its page says "Added Lathe 06.": next service in 30 days, no history yet. |
+| 13 | Click **Edit** → **Delete machine** → **Delete**. | Back on the list: "Deleted Lathe 06." |
+| 14 | Open Hydraulic Press 02 → **Edit** → **Delete machine** → **Delete**. | Refused: it still has reports (S1 answers `409`), so it stays. |
+| 15 | Open **Add user**: username `tech2`, a password of 6 characters or more, role Technician → **Add user**. Then sign out and sign in as `tech2`. | "Added tech2 as a technician." tech2 can sign in right away and starts at "No reports yet". |
+| 16 | *Optional, the failure path:* send a report with `#fail` in the description. Mock AI only: the mock API, or S2 with profile `mock`. | The report turns *Failed* and says why. |
+| 17 | *Optional, whole system:* open a pending report, stop S2, wait a few seconds, then start it again. | The page says it can't reach the server and keeps trying. Kafka keeps the event, so once S2 is back the report still turns *Done*. |
+
+### When something goes wrong
+
+- **"Can't reach the server" when signing in:** nothing answers on port 8081. Check `docker compose ps` and `docker compose logs s1-write`. A client image built with other URLs calls the wrong place: see above.
+- **Signed out right after signing in, with "Your session has expired":** S2 refused S1's token, so S1 and S2 have different `JWT_SECRET`s.
+- **A report stays Pending:**
+  - If S2 isn't consuming `report.created`, Kafka UI shows a lag on the `s2-readers` consumer group. Events that failed 3 times are in `report.created.DLT`. Check S2's log.
+  - If S2's log shows the AI's result but the report still says Pending, the webhook to S1 failed: S1 and S2 need the same `WEBHOOK_SECRET`.
+- **A report turns Failed with a Gemini error:** `GEMINI_API_KEY` is missing, wrong or over its quota. Restart S2 with profile `mock` to carry on.
+- **The report has no photo:** S2 can't read `/data/images`. Both servers must mount the `images-data` volume and run as the same user (UID).
+- **CORS errors in the browser console:** S1 and S2 must allow the client's origin, `http://localhost:3000` by default (`FIXFLOW_CORS_ALLOWED_ORIGINS`).
 
 ## S1 write server
 
