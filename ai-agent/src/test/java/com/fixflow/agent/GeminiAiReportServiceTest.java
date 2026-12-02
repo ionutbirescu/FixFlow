@@ -1,0 +1,77 @@
+package com.fixflow.agent;
+
+import com.fixflow.contracts.ai.AiReportException;
+import com.fixflow.contracts.ai.AiReportResult;
+import com.fixflow.contracts.model.Severity;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.ai.chat.client.ChatClient;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+
+class GeminiAiReportServiceTest {
+
+    private static final UUID REPORT_ID = UUID.randomUUID();
+    private static final UUID MACHINE_ID = UUID.randomUUID();
+
+    @TempDir
+    private Path imagesDir;
+
+    private UUID imageId;
+
+    @BeforeEach
+    void writeTestImage() throws IOException {
+        imageId = UUID.randomUUID();
+        Files.write(imagesDir.resolve(imageId + ".jpg"), new byte[]{1, 2, 3, 4});
+    }
+
+    @Test
+    void generateReturnsTheModelsReportWithTheKnownImageId() {
+        String json = """
+                {
+                  "report": "Visible oil leak near the main cylinder seal",
+                  "severity": "HIGH",
+                  "recommendations": ["Schedule a seal replacement", "Reduce load until repaired"],
+                  "nextServiceDate": "2026-12-10"
+                }
+                """;
+        GeminiAiReportService service = serviceWithStubResponse(json);
+
+        AiReportResult result = service.generate(REPORT_ID, imageId, MACHINE_ID, "Oil leak under the press");
+
+        assertThat(result.idImage()).isEqualTo(imageId);
+        assertThat(result.report()).isEqualTo("Visible oil leak near the main cylinder seal");
+        assertThat(result.severity()).isEqualTo(Severity.HIGH);
+        assertThat(result.recommendations()).containsExactly(
+                "Schedule a seal replacement", "Reduce load until repaired");
+        assertThat(result.nextServiceDate()).isEqualTo("2026-12-10");
+    }
+
+    @Test
+    void generateThrowsAiReportExceptionWhenTheModelOutputIsNotValidJson() {
+        GeminiAiReportService service = serviceWithStubResponse("not json at all");
+
+        assertThatExceptionOfType(AiReportException.class).isThrownBy(() ->
+                service.generate(REPORT_ID, imageId, MACHINE_ID, "Oil leak under the press"));
+    }
+
+    @Test
+    void generateThrowsAiReportExceptionWhenTheImageFileIsMissing() {
+        GeminiAiReportService service = serviceWithStubResponse("{}");
+
+        assertThatExceptionOfType(AiReportException.class).isThrownBy(() ->
+                service.generate(REPORT_ID, UUID.randomUUID(), MACHINE_ID, "Oil leak under the press"));
+    }
+
+    private GeminiAiReportService serviceWithStubResponse(String response) {
+        StubChatModel stubChatModel = new StubChatModel(response);
+        return new GeminiAiReportService(ChatClient.builder(stubChatModel), imagesDir.toString());
+    }
+}
