@@ -9,9 +9,9 @@ import org.springframework.context.annotation.Configuration;
 public class McpToolConfig {
 
     @Bean
-    public ToolCallbackProvider machineAndReportTools(MachineTools machineTools) {
+    public ToolCallbackProvider machineAndReportTools(MachineTools machineTools, ReportTools reportTools) {
         return MethodToolCallbackProvider.builder()
-                .toolObjects(machineTools)
+                .toolObjects(machineTools, reportTools)
                 .build();
     }
 }
