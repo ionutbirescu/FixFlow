@@ -20,3 +20,6 @@ target/
 *.log
 .DS_Store
 Thumbs.db
+
+# set-up files
+claude-personal.ps1
