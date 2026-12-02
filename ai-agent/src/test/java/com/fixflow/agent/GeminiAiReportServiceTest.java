@@ -12,6 +12,8 @@ import org.springframework.ai.chat.client.ChatClient;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -92,6 +94,74 @@ class GeminiAiReportServiceTest {
 
         assertThat(capturedPromptText.get()).contains("Strange noise from the motor");
         assertThat(capturedPromptText.get()).contains("nextServiceDate");
+    }
+
+    @Test
+    void generateEscalatesSeverityAndPullsInTheEarlierScheduledDateWhenOverdue() {
+        String json = """
+                {
+                  "report": "Minor wear visible",
+                  "severity": "LOW",
+                  "recommendations": ["Continue regular maintenance"],
+                  "nextServiceDate": "2027-03-01"
+                }
+                """;
+        GeminiAiReportService.ScheduleInfo overdueSchedule =
+                new GeminiAiReportService.ScheduleInfo(LocalDate.of(2026, 11, 1), -10);
+        GeminiAiReportService service = new GeminiAiReportService(
+                ChatClient.builder(new StubChatModel(json)).build(),
+                machineId -> Optional.of(overdueSchedule),
+                imagesDir.toString());
+
+        AiReportResult result = service.generate(REPORT_ID, imageId, MACHINE_ID, "Some wear");
+
+        assertThat(result.severity()).isEqualTo(Severity.MEDIUM);
+        assertThat(result.nextServiceDate()).isEqualTo(LocalDate.of(2026, 11, 1));
+    }
+
+    @Test
+    void generateKeepsTheAiSeverityAndSoonerDateWhenNotOverdue() {
+        String json = """
+                {
+                  "report": "Cracked housing",
+                  "severity": "HIGH",
+                  "recommendations": ["Schedule repair within the week"],
+                  "nextServiceDate": "2026-12-05"
+                }
+                """;
+        GeminiAiReportService.ScheduleInfo upcomingSchedule =
+                new GeminiAiReportService.ScheduleInfo(LocalDate.of(2027, 1, 1), 60);
+        GeminiAiReportService service = new GeminiAiReportService(
+                ChatClient.builder(new StubChatModel(json)).build(),
+                machineId -> Optional.of(upcomingSchedule),
+                imagesDir.toString());
+
+        AiReportResult result = service.generate(REPORT_ID, imageId, MACHINE_ID, "Cracked housing");
+
+        assertThat(result.severity()).isEqualTo(Severity.HIGH);
+        assertThat(result.nextServiceDate()).isEqualTo(LocalDate.of(2026, 12, 5));
+    }
+
+    @Test
+    void escalateSeverityIfOverdueBumpsLowAndMediumButLeavesHighAndCriticalAlone() {
+        assertThat(GeminiAiReportService.escalateSeverityIfOverdue(Severity.LOW, -1)).isEqualTo(Severity.MEDIUM);
+        assertThat(GeminiAiReportService.escalateSeverityIfOverdue(Severity.MEDIUM, -1)).isEqualTo(Severity.HIGH);
+        assertThat(GeminiAiReportService.escalateSeverityIfOverdue(Severity.HIGH, -1)).isEqualTo(Severity.HIGH);
+        assertThat(GeminiAiReportService.escalateSeverityIfOverdue(Severity.CRITICAL, -1)).isEqualTo(Severity.CRITICAL);
+    }
+
+    @Test
+    void escalateSeverityIfOverdueLeavesSeverityAloneWhenNotOverdue() {
+        assertThat(GeminiAiReportService.escalateSeverityIfOverdue(Severity.LOW, 0)).isEqualTo(Severity.LOW);
+        assertThat(GeminiAiReportService.escalateSeverityIfOverdue(Severity.LOW, 5)).isEqualTo(Severity.LOW);
+    }
+
+    @Test
+    void earlierOfReturnsWhicheverDateComesFirst() {
+        LocalDate sooner = LocalDate.of(2026, 1, 1);
+        LocalDate later = LocalDate.of(2026, 6, 1);
+        assertThat(GeminiAiReportService.earlierOf(sooner, later)).isEqualTo(sooner);
+        assertThat(GeminiAiReportService.earlierOf(later, sooner)).isEqualTo(sooner);
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.fixflow.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fixflow.contracts.ai.AiReportException;
 import com.fixflow.contracts.ai.AiReportResult;
 import com.fixflow.contracts.ai.AiReportService;
@@ -8,6 +10,7 @@ import com.google.genai.Client;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientSseClientTransport;
+import io.modelcontextprotocol.spec.McpSchema;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.PromptTemplate;
 import org.springframework.ai.converter.BeanOutputConverter;
@@ -30,6 +33,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -40,8 +44,10 @@ public class GeminiAiReportService implements AiReportService {
             new PromptTemplate(new ClassPathResource("prompts/report.st"));
     private static final BeanOutputConverter<GeneratedReport> OUTPUT_CONVERTER =
             new BeanOutputConverter<>(GeneratedReport.class);
+    private static final ObjectMapper SCHEDULE_JSON_READER = new ObjectMapper();
 
     private final ChatClient chatClient;
+    private final MaintenanceScheduleLookup scheduleLookup;
     private final Path imagesDir;
 
     public GeminiAiReportService(
@@ -49,29 +55,42 @@ public class GeminiAiReportService implements AiReportService {
             @Value("${fixflow.gemini.model:gemini-2.0-flash}") String model,
             @Value("${fixflow.mcp.url:http://localhost:8090}") String mcpServerUrl,
             @Value("${fixflow.images.dir:/data/images}") String imagesDir) {
-        this(buildChatClient(apiKey, model, mcpServerUrl), imagesDir);
+        this(buildWiring(apiKey, model, mcpServerUrl), imagesDir);
+    }
+
+    private GeminiAiReportService(Wiring wiring, String imagesDir) {
+        this(wiring.chatClient(), wiring.scheduleLookup(), imagesDir);
     }
 
     GeminiAiReportService(ChatClient chatClient, String imagesDir) {
+        this(chatClient, machineId -> Optional.empty(), imagesDir);
+    }
+
+    GeminiAiReportService(ChatClient chatClient, MaintenanceScheduleLookup scheduleLookup, String imagesDir) {
         this.chatClient = chatClient;
+        this.scheduleLookup = scheduleLookup;
         this.imagesDir = Path.of(imagesDir);
     }
 
-    private static ChatClient buildChatClient(String apiKey, String model, String mcpServerUrl) {
+    private static Wiring buildWiring(String apiKey, String model, String mcpServerUrl) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException("GEMINI_API_KEY must be set when the gemini profile is active");
         }
+        McpSyncClient mcpSyncClient = connectToMcpServer(mcpServerUrl);
+
         Client genAiClient = Client.builder().apiKey(apiKey).build();
         GoogleGenAiChatModel chatModel = GoogleGenAiChatModel.builder()
                 .genAiClient(genAiClient)
                 .defaultOptions(GoogleGenAiChatOptions.builder().model(model).build())
                 .build();
-        return ChatClient.builder(chatModel)
-                .defaultToolCallbacks(connectToMcpServer(mcpServerUrl))
+        ChatClient chatClient = ChatClient.builder(chatModel)
+                .defaultToolCallbacks(new SyncMcpToolCallbackProvider(mcpSyncClient))
                 .build();
+
+        return new Wiring(chatClient, mcpMaintenanceScheduleLookup(mcpSyncClient));
     }
 
-    private static SyncMcpToolCallbackProvider connectToMcpServer(String mcpServerUrl) {
+    private static McpSyncClient connectToMcpServer(String mcpServerUrl) {
         try {
             HttpClientSseClientTransport transport = HttpClientSseClientTransport.builder(mcpServerUrl)
                     .connectTimeout(Duration.ofSeconds(5))
@@ -80,10 +99,34 @@ public class GeminiAiReportService implements AiReportService {
                     .initializationTimeout(Duration.ofSeconds(5))
                     .build();
             mcpSyncClient.initialize();
-            return new SyncMcpToolCallbackProvider(mcpSyncClient);
+            return mcpSyncClient;
         } catch (RuntimeException e) {
             throw new IllegalStateException("Failed to connect to the MCP server at " + mcpServerUrl, e);
         }
+    }
+
+    private static MaintenanceScheduleLookup mcpMaintenanceScheduleLookup(McpSyncClient mcpSyncClient) {
+        return machineId -> {
+            try {
+                McpSchema.CallToolRequest request = McpSchema.CallToolRequest.builder()
+                        .name("get_maintenance_schedule")
+                        .arguments(Map.of("machineId", machineId.toString()))
+                        .build();
+                McpSchema.CallToolResult result = mcpSyncClient.callTool(request);
+                if (Boolean.TRUE.equals(result.isError()) || result.content().isEmpty()) {
+                    return Optional.empty();
+                }
+                if (!(result.content().get(0) instanceof McpSchema.TextContent textContent)) {
+                    return Optional.empty();
+                }
+                JsonNode node = SCHEDULE_JSON_READER.readTree(textContent.text());
+                return Optional.of(new ScheduleInfo(
+                        LocalDate.parse(node.get("nextServiceDueDate").asText()),
+                        node.get("daysUntilDue").asLong()));
+            } catch (RuntimeException | IOException e) {
+                return Optional.empty();
+            }
+        };
     }
 
     @Override
@@ -105,17 +148,35 @@ public class GeminiAiReportService implements AiReportService {
                 throw new AiReportException("Gemini returned no report for report " + reportId);
             }
 
-            return new AiReportResult(
-                    imageId,
-                    generated.report(),
-                    generated.severity(),
-                    generated.recommendations(),
-                    generated.nextServiceDate());
+            Optional<ScheduleInfo> schedule = scheduleLookup.lookup(machineId);
+            Severity severity = schedule
+                    .map(s -> escalateSeverityIfOverdue(generated.severity(), s.daysUntilDue()))
+                    .orElse(generated.severity());
+            LocalDate nextServiceDate = schedule
+                    .map(s -> earlierOf(generated.nextServiceDate(), s.nextServiceDueDate()))
+                    .orElse(generated.nextServiceDate());
+
+            return new AiReportResult(imageId, generated.report(), severity, generated.recommendations(), nextServiceDate);
         } catch (AiReportException e) {
             throw e;
         } catch (RuntimeException e) {
             throw new AiReportException("Gemini failed to generate a report for report " + reportId, e);
         }
+    }
+
+    static Severity escalateSeverityIfOverdue(Severity aiSeverity, long daysUntilDue) {
+        if (daysUntilDue >= 0) {
+            return aiSeverity;
+        }
+        return switch (aiSeverity) {
+            case LOW -> Severity.MEDIUM;
+            case MEDIUM -> Severity.HIGH;
+            case HIGH, CRITICAL -> aiSeverity;
+        };
+    }
+
+    static LocalDate earlierOf(LocalDate aiSuggested, LocalDate scheduledDueDate) {
+        return aiSuggested.isBefore(scheduledDueDate) ? aiSuggested : scheduledDueDate;
     }
 
     private ImageFile readImage(UUID imageId) {
@@ -142,5 +203,16 @@ public class GeminiAiReportService implements AiReportService {
             Severity severity,
             List<String> recommendations,
             LocalDate nextServiceDate) {
+    }
+
+    private record Wiring(ChatClient chatClient, MaintenanceScheduleLookup scheduleLookup) {
+    }
+
+    record ScheduleInfo(LocalDate nextServiceDueDate, long daysUntilDue) {
+    }
+
+    @FunctionalInterface
+    interface MaintenanceScheduleLookup {
+        Optional<ScheduleInfo> lookup(UUID machineId);
     }
 }
