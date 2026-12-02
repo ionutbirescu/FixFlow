@@ -70,8 +70,14 @@ class GeminiAiReportServiceTest {
                 service.generate(REPORT_ID, UUID.randomUUID(), MACHINE_ID, "Oil leak under the press"));
     }
 
+    @Test
+    void constructorRejectsABlankApiKey() {
+        assertThatExceptionOfType(IllegalStateException.class).isThrownBy(() ->
+                new GeminiAiReportService(" ", "gemini-2.0-flash", imagesDir.toString()));
+    }
+
     private GeminiAiReportService serviceWithStubResponse(String response) {
         StubChatModel stubChatModel = new StubChatModel(response);
-        return new GeminiAiReportService(ChatClient.builder(stubChatModel), imagesDir.toString());
+        return new GeminiAiReportService(ChatClient.builder(stubChatModel).build(), imagesDir.toString());
     }
 }

@@ -4,7 +4,10 @@ import com.fixflow.contracts.ai.AiReportException;
 import com.fixflow.contracts.ai.AiReportResult;
 import com.fixflow.contracts.ai.AiReportService;
 import com.fixflow.contracts.model.Severity;
+import com.google.genai.Client;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.google.genai.GoogleGenAiChatModel;
+import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.io.ByteArrayResource;
@@ -27,10 +30,28 @@ public class GeminiAiReportService implements AiReportService {
     private final ChatClient chatClient;
     private final Path imagesDir;
 
-    public GeminiAiReportService(ChatClient.Builder chatClientBuilder,
-                                  @Value("${fixflow.images.dir:/data/images}") String imagesDir) {
-        this.chatClient = chatClientBuilder.build();
+    public GeminiAiReportService(
+            @Value("${GEMINI_API_KEY:}") String apiKey,
+            @Value("${fixflow.gemini.model:gemini-2.0-flash}") String model,
+            @Value("${fixflow.images.dir:/data/images}") String imagesDir) {
+        this(buildChatClient(apiKey, model), imagesDir);
+    }
+
+    GeminiAiReportService(ChatClient chatClient, String imagesDir) {
+        this.chatClient = chatClient;
         this.imagesDir = Path.of(imagesDir);
+    }
+
+    private static ChatClient buildChatClient(String apiKey, String model) {
+        if (apiKey == null || apiKey.isBlank()) {
+            throw new IllegalStateException("GEMINI_API_KEY must be set when the gemini profile is active");
+        }
+        Client genAiClient = Client.builder().apiKey(apiKey).build();
+        GoogleGenAiChatModel chatModel = GoogleGenAiChatModel.builder()
+                .genAiClient(genAiClient)
+                .defaultOptions(GoogleGenAiChatOptions.builder().model(model).build())
+                .build();
+        return ChatClient.builder(chatModel).build();
     }
 
     @Override
