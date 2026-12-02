@@ -1,6 +1,18 @@
 spring:
   application:
     name: mcp-server
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:fixflow}}
+    username: ${SPRING_DATASOURCE_USERNAME:${DB_READONLY_USER:fixflow_readonly}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${DB_READONLY_PASSWORD:fixflow_readonly}}
+  flyway:
+    enabled: false
+  ai:
+    mcp:
+      server:
+        name: fixflow-mcp-server
+        version: 0.1.0
+        protocol: SSE
 
 server:
   port: 8090
