@@ -46,4 +46,8 @@ public abstract class AbstractMcpServerIntegrationTest {
         registry.add("spring.datasource.username", () -> READONLY_USER);
         registry.add("spring.datasource.password", () -> READONLY_PASSWORD);
     }
+
+    protected static Connection adminConnection() throws SQLException {
+        return DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    }
 }
