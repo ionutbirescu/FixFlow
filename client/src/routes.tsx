@@ -4,10 +4,14 @@ import { MANAGER_ONLY } from './auth/roles'
 import { AppLayout } from './components/AppLayout'
 import { ErrorPage } from './pages/ErrorPage'
 import { LoginPage } from './pages/LoginPage'
+import { EditMachinePage, NewMachinePage } from './pages/MachineFormPage'
+import { MachinePage } from './pages/MachinePage'
+import { MachinesPage } from './pages/MachinesPage'
 import { NewReportPage } from './pages/NewReportPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ReportPage } from './pages/ReportPage'
+import { ReportsPage } from './pages/ReportsPage'
 
 // Every page, and who may open it. App.tsx serves these with a browser router; the tests use a memory router.
 export const routes: RouteObject[] = [
@@ -23,40 +27,17 @@ export const routes: RouteObject[] = [
             element: <AppLayout />,
             children: [
               { index: true, element: <Navigate to="/reports" replace /> },
-              {
-                path: 'reports',
-                element: (
-                  <PlaceholderPage title="Reports">
-                    Maintenance reports, newest first. Technicians see their own; managers see everyone's.
-                  </PlaceholderPage>
-                ),
-              },
+              { path: 'reports', element: <ReportsPage /> },
               { path: 'reports/new', element: <NewReportPage /> },
               { path: 'reports/:id', element: <ReportPage /> },
-              {
-                path: 'machines',
-                element: (
-                  <PlaceholderPage title="Machines">All machines and when each one is due for service.</PlaceholderPage>
-                ),
-              },
-              {
-                path: 'machines/:id',
-                element: <PlaceholderPage title="Machine">The machine's maintenance history.</PlaceholderPage>,
-              },
+              { path: 'machines', element: <MachinesPage /> },
+              { path: 'machines/:id', element: <MachinePage /> },
               {
                 // Managers only
                 element: <RequireRole roles={MANAGER_ONLY} />,
                 children: [
-                  {
-                    path: 'machines/new',
-                    element: <PlaceholderPage title="Add machine">Add a machine to the plant.</PlaceholderPage>,
-                  },
-                  {
-                    path: 'machines/:id/edit',
-                    element: (
-                      <PlaceholderPage title="Edit machine">Change a machine's details or delete it.</PlaceholderPage>
-                    ),
-                  },
+                  { path: 'machines/new', element: <NewMachinePage /> },
+                  { path: 'machines/:id/edit', element: <EditMachinePage /> },
                   {
                     path: 'users/new',
                     element: <PlaceholderPage title="Add user">Create a technician or manager account.</PlaceholderPage>,

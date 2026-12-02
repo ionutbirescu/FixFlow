@@ -2,14 +2,11 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { errorMessage, isApiError } from '../api/errors'
 import { getImage } from '../api/images'
-import { getReport } from '../api/reports'
+import { getReport, POLL_INTERVAL_MS } from '../api/reports'
 import type { AiReportResult, ReportDetailDto } from '../api/types'
 import { SeverityBadge, StatusBadge } from '../components/ReportBadges'
-import { formatDate, formatDateTime } from '../format'
+import { formatDate, formatDateTime, sentence } from '../format'
 import { useMachines } from '../hooks/useMachines'
-
-/** How long to wait between two reads of a PENDING report, as openapi.yaml agrees with S2 */
-export const POLL_INTERVAL_MS = 3000
 
 /** One report (`GET /reports/{id}` on S2), read again every 3 s until the AI has finished with it. */
 export function ReportPage() {
@@ -264,9 +261,4 @@ function ReportPhoto({ imageId }: { imageId: string }) {
       )}
     </figure>
   )
-}
-
-/** Ends `text` with a full stop, so another sentence can follow it. Server messages often have none. */
-function sentence(text: string): string {
-  return /[.!?]$/.test(text) ? text : `${text}.`
 }

@@ -20,3 +20,15 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`
   return `${Math.ceil((bytes / (1024 * 1024)) * 10) / 10} MB`
 }
+
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+/** The local day of an ISO-8601 instant: "14 Aug 2026". */
+export function formatDay(instant: string): string {
+  return DAY.format(new Date(instant))
+}
+
+/** Ends `text` with a full stop, so another sentence can follow it. Server messages often have none. */
+export function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`
+}

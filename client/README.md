@@ -20,8 +20,9 @@ npm run gen:api    # regenerate src/api/schema.gen.ts after contracts/openapi.ya
 | `src/auth/` | The session store, `AuthProvider` / `useAuth()`, and the route guards |
 | `src/routes.tsx` | Every page and the role that may open it |
 | `src/pages/`, `src/components/` | Pages and shared components |
-| `src/hooks/` | Shared data hooks, e.g. `useMachines()` |
+| `src/hooks/` | Shared hooks: `useMachines()`, `useMachineHistory(id)`, and `useFlash()` for a notice after a redirect |
 | `src/format.ts` | How dates and file sizes are shown |
+| `src/schedule.ts` | When a machine is next due for service |
 | `src/index.css`, `src/assets/` | The theme, and the skyline behind every page |
 | `src/mocks/` | The MSW mock API, used by `npm run dev:mock` and by the tests |
 | `src/test/` | Test setup and helpers |
@@ -59,7 +60,7 @@ const page = await listReports({ status: 'DONE', size: 10 }, { signal })
 - `RequireRole roles={MANAGER_ONLY}` wraps the manager pages (`/machines/new`, `/machines/:id/edit`, `/users/new`). A technician who opens one gets a "No access" page, and the nav hides "Add user" from them.
 - The guards only decide what the browser shows. S1 and S2 check the role on every request.
 
-The pages that aren't built yet are `PlaceholderPage`s. To build one, replace its `element` in `routes.tsx`.
+The one page that isn't built yet, `/users/new`, is a `PlaceholderPage`. To build it, replace its `element` in `routes.tsx`.
 
 ## Reports
 
@@ -67,7 +68,22 @@ The pages that aren't built yet are `PlaceholderPage`s. To build one, replace it
 - `/reports/:id` reads `GET /reports/{id}` from S2, then again every 3 seconds (`POLL_INTERVAL_MS`) while the report is `PENDING`, and stops once it is `DONE` or `FAILED`. The next read is timed from the last answer, so a slow S2 never has two reads in flight.
   - A network error or a 5xx keeps the last copy on screen, shows the error and tries again. A `404` (someone else's report, for a technician) shows "Report not found" and stops.
   - The status tag is a live region, so screen readers hear it change.
-- `StatusBadge` and `SeverityBadge` (`src/components/ReportBadges.tsx`) show a report's status and the AI's severity, for the reports list to reuse.
+- `/reports` lists the reports, newest first, 10 to a page: a technician's own, or everyone's for a manager. Each row opens the report.
+  - The filters (status, machine, and a range of days) and the page are in the URL: `/reports?status=DONE&machine=<id>&from=2026-11-01&to=2026-11-30&page=2`. So a filtered list can be bookmarked or linked to, and it survives Back and reloads. Changing a filter goes back to page 1.
+  - The days are the user's own: `from` is sent as the start of that day in their time zone, `to` as the start of the day after, so both days are included.
+  - While a page shows a `PENDING` report, it is read again every 3 seconds, like the report page.
+  - Malformed values in the URL (an unknown status, a machine ID that isn't a UUID) are ignored instead of sent to S2.
+- `StatusBadge` and `SeverityBadge` (`src/components/ReportBadges.tsx`) show a report's status and the AI's severity.
+
+## Machines
+
+- `/machines` lists every machine by name, with its next preventive service. `/machines/:id` shows one machine, the same date, and its maintenance history, newest first. It also links to a new report for that machine (`/reports/new?machine=<id>` picks it in the dropdown) and to its reports.
+- **Next service** (`src/schedule.ts`): the machine's interval after its last `PREVENTIVE` event, or after its installation day if it has none. Corrective work and inspections don't count. `DueBadge` shows it red when overdue, gold within 14 days, teal after that.
+  - S2 has no "last service" field, so the list reads each machine's history (one request per machine).
+  - S2 has no `GET /machines/{id}` either: one machine comes from the list.
+- Managers get **Add machine** on the list (`/machines/new`) and **Edit** on a machine (`/machines/:id/edit`). The form follows S1's limits: name, model and location are 1 to 100 characters, the interval is 1 to 3650 days (`MAX_MACHINE_TEXT_LENGTH` and `MAX_SERVICE_INTERVAL_DAYS` in `src/api/types.ts`).
+- **Delete** is on the edit page and asks first. S1 refuses with `409` while the machine has reports; the page shows its message and keeps the machine.
+- After a save or a delete, the next page shows a one-time notice ("Saved your changes.", "Deleted CNC Lathe 01."). Send it with `navigate(to, { state: flash('…') })` and read it with `useFlash()`. A reload doesn't show it again.
 
 ## Theme
 
@@ -79,7 +95,11 @@ A game pause menu over a city skyline, in the style of the GTA 5 menu over GTA 6
 - Each role has its own colour in `--role`, teal for technicians and gold for managers, like the playable characters in GTA 5. It colours the menu tab strips and the role tag.
 - The fonts are Barlow and Barlow Condensed, bundled from `@fontsource`, so the app makes no font requests to Google.
 - Classes to reuse on new pages: `panel`, `button` (`button-primary`, `button-small`), `field` (a `<label>` holding a `<span>` and an input, select or textarea, optionally followed by a `field-hint` and a `field-error`), `form-actions`, `notice` (`notice-error`, and `notice-row` for one with a button), `badge`, `facts` (a `<dl>` of short label/value pairs), `progress` (a loading bar), `muted` and `visually-hidden`.
-- The `badge` takes the colour of a report status (`data-status`) or severity (`data-severity`): gold for pending and medium, teal for done and low, orange for high, red for failed and critical. Text on red is `--on-red`, white by day and dark by night, because dark text on the day red is too faint.
+  - Pages: `page-head` (the title on the left, `page-actions` on the right) and `section-head` (an `<h2>` with a link).
+  - Lists: `data-table` for any table. Give the main cell `cell-main` and its link `row-link`, and the whole row becomes the link. Below 700 px each row turns into a card with the main cell on top. `filters` lays out filter fields in a row.
+  - Forms: `field-row` puts two fields side by side, `button-danger` is for deleting, and `danger-zone` sets the delete section apart.
+  - Components: `Pagination` (Previous / Page 2 of 5 / Next links) and `LoadError` (an error with "Try again").
+- The `badge` takes the colour of a report status (`data-status`), a severity (`data-severity`) or how soon a service is due (`data-due`): gold for pending, medium and due soon; teal for done, low and not due yet; orange for high; red for failed, critical and overdue. Maintenance types (`data-maintenance`) are teal for preventive work and neutral otherwise. Text on red is `--on-red`, white by day and dark by night, because dark text on the day red is too faint.
 - The skyline with palms is generated by `node scripts/skyline.mjs`, which draws the same city as `src/assets/skyline-day.svg` and `skyline-night.svg`.
 
 ## Mock API
