@@ -1,12 +1,14 @@
 package com.fixflow.mcp.tool;
 
 import com.fixflow.contracts.api.MachineDto;
+import com.fixflow.contracts.api.MaintenanceEventDto;
 import com.fixflow.mcp.AbstractMcpServerIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,5 +37,34 @@ class MachineToolsTest extends AbstractMcpServerIntegrationTest {
     @Test
     void getMachineReturnsNullForAnUnknownMachine() {
         assertThat(machineTools.getMachine(UUID.randomUUID())).isNull();
+    }
+
+    @Test
+    void getMachineHistoryReturnsNewestEventsFirstUpToTheLimit() {
+        List<MaintenanceEventDto> history = machineTools.getMachineHistory(CNC_LATHE_ID, 3);
+
+        assertThat(history).hasSize(3);
+        assertThat(history).allMatch(event -> event.machineId().equals(CNC_LATHE_ID));
+        assertThat(history.stream().map(MaintenanceEventDto::performedAt))
+                .isSortedAccordingTo((a, b) -> b.compareTo(a));
+    }
+
+    @Test
+    void getMachineHistoryReturnsEverythingWhenTheLimitExceedsTheHistory() {
+        List<MaintenanceEventDto> history = machineTools.getMachineHistory(CNC_LATHE_ID, 100);
+
+        assertThat(history).hasSize(6);
+    }
+
+    @Test
+    void getMachineHistoryClampsANonPositiveLimitToAtLeastOne() {
+        List<MaintenanceEventDto> history = machineTools.getMachineHistory(CNC_LATHE_ID, 0);
+
+        assertThat(history).hasSize(1);
+    }
+
+    @Test
+    void getMachineHistoryReturnsEmptyForAMachineWithNoEvents() {
+        assertThat(machineTools.getMachineHistory(UUID.randomUUID(), 10)).isEmpty();
     }
 }
