@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -69,6 +70,28 @@ class GeminiAiReportServiceTest {
 
         assertThatExceptionOfType(AiReportException.class).isThrownBy(() ->
                 service.generate(REPORT_ID, UUID.randomUUID(), MACHINE_ID, "Oil leak under the press"));
+    }
+
+    @Test
+    void generateRendersTheExternalPromptTemplateWithDescriptionAndFormatInstructions() {
+        AtomicReference<String> capturedPromptText = new AtomicReference<>();
+        StubChatModel stubChatModel = new StubChatModel(prompt -> {
+            capturedPromptText.set(prompt.getInstructions().get(0).getText());
+            return """
+                    {
+                      "report": "ok",
+                      "severity": "LOW",
+                      "recommendations": [],
+                      "nextServiceDate": "2026-12-20"
+                    }
+                    """;
+        });
+        GeminiAiReportService service = new GeminiAiReportService(ChatClient.builder(stubChatModel).build(), imagesDir.toString());
+
+        service.generate(REPORT_ID, imageId, MACHINE_ID, "Strange noise from the motor");
+
+        assertThat(capturedPromptText.get()).contains("Strange noise from the motor");
+        assertThat(capturedPromptText.get()).contains("nextServiceDate");
     }
 
     @Test

@@ -9,12 +9,15 @@ import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientSseClientTransport;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.prompt.PromptTemplate;
+import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.ai.google.genai.GoogleGenAiChatModel;
 import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
 import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MimeType;
@@ -26,11 +29,17 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
 @Profile("gemini")
 public class GeminiAiReportService implements AiReportService {
+
+    private static final PromptTemplate REPORT_PROMPT_TEMPLATE =
+            new PromptTemplate(new ClassPathResource("prompts/report.st"));
+    private static final BeanOutputConverter<GeneratedReport> OUTPUT_CONVERTER =
+            new BeanOutputConverter<>(GeneratedReport.class);
 
     private final ChatClient chatClient;
     private final Path imagesDir;
@@ -81,19 +90,16 @@ public class GeminiAiReportService implements AiReportService {
     public AiReportResult generate(UUID reportId, UUID imageId, UUID machineId, String description) {
         ImageFile imageFile = readImage(imageId);
         try {
-            GeneratedReport generated = chatClient.prompt()
-                    .user(u -> u.text("""
-                            You inspect industrial machines from a photo and the technician's own description,
-                            then write a short maintenance report.
+            String prompt = REPORT_PROMPT_TEMPLATE.render(Map.of(
+                    "description", description,
+                    "format", OUTPUT_CONVERTER.getFormat()));
 
-                            Technician's description: %s
-
-                            Assess the severity of the issue, describe what you observe in the photo, list the
-                            recommended actions, and suggest the next service date.
-                            """.formatted(description))
-                            .media(imageFile.mimeType(), imageFile.resource()))
+            String rawResponse = chatClient.prompt()
+                    .user(u -> u.text(prompt).media(imageFile.mimeType(), imageFile.resource()))
                     .call()
-                    .entity(GeneratedReport.class);
+                    .content();
+
+            GeneratedReport generated = rawResponse == null ? null : OUTPUT_CONVERTER.convert(rawResponse);
 
             if (generated == null) {
                 throw new AiReportException("Gemini returned no report for report " + reportId);
