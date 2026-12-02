@@ -26,25 +26,33 @@ export const routes: RouteObject[] = [
           {
             element: <AppLayout />,
             children: [
-              { index: true, element: <Navigate to="/reports" replace /> },
-              { path: 'reports', element: <ReportsPage /> },
-              { path: 'reports/new', element: <NewReportPage /> },
-              { path: 'reports/:id', element: <ReportPage /> },
-              { path: 'machines', element: <MachinesPage /> },
-              { path: 'machines/:id', element: <MachinePage /> },
               {
-                // Managers only
-                element: <RequireRole roles={MANAGER_ONLY} />,
+                // A page that crashes shows the error inside the frame, so the menu still works
+                errorElement: <ErrorPage framed />,
                 children: [
-                  { path: 'machines/new', element: <NewMachinePage /> },
-                  { path: 'machines/:id/edit', element: <EditMachinePage /> },
+                  { index: true, element: <Navigate to="/reports" replace /> },
+                  { path: 'reports', element: <ReportsPage /> },
+                  { path: 'reports/new', element: <NewReportPage /> },
+                  { path: 'reports/:id', element: <ReportPage /> },
+                  { path: 'machines', element: <MachinesPage /> },
+                  { path: 'machines/:id', element: <MachinePage /> },
                   {
-                    path: 'users/new',
-                    element: <PlaceholderPage title="Add user">Create a technician or manager account.</PlaceholderPage>,
+                    // Managers only
+                    element: <RequireRole roles={MANAGER_ONLY} />,
+                    children: [
+                      { path: 'machines/new', element: <NewMachinePage /> },
+                      { path: 'machines/:id/edit', element: <EditMachinePage /> },
+                      {
+                        path: 'users/new',
+                        element: (
+                          <PlaceholderPage title="Add user">Create a technician or manager account.</PlaceholderPage>
+                        ),
+                      },
+                    ],
                   },
+                  { path: '*', element: <NotFoundPage /> },
                 ],
               },
-              { path: '*', element: <NotFoundPage /> },
             ],
           },
         ],

@@ -4,6 +4,7 @@ import { errorMessage, isApiError } from '../api/errors'
 import { getImage } from '../api/images'
 import { getReport, POLL_INTERVAL_MS } from '../api/reports'
 import type { AiReportResult, ReportDetailDto } from '../api/types'
+import { Loading } from '../components/PageStates'
 import { SeverityBadge, StatusBadge } from '../components/ReportBadges'
 import { formatDate, formatDateTime, sentence } from '../format'
 import { useMachines } from '../hooks/useMachines'
@@ -92,11 +93,7 @@ function ReportView({ id }: { id: string }) {
     return (
       <section>
         <h1>Report</h1>
-        {errorNotice || (
-          <p className="muted" role="status">
-            Loading the report…
-          </p>
-        )}
+        {errorNotice || <Loading>Loading the report…</Loading>}
       </section>
     )
   }

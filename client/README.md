@@ -9,8 +9,11 @@ npm run dev:mock   # dev server with the mock API: no backend needed
 npm test           # Vitest, once (npm run test:watch to keep it running)
 npm run lint       # oxlint
 npm run build      # type-check + production build into dist/
+npm run preview    # serve that build on http://localhost:3000
 npm run gen:api    # regenerate src/api/schema.gen.ts after contracts/openapi.yaml changes
 ```
+
+In Docker, from the repo root: `docker compose up -d --build client` builds the Nginx image and serves it on http://localhost:3000. See [Run it and demo it](../README.md#run-it-and-demo-it) in the main README for the whole system and the demo script.
 
 ## Layout
 
@@ -85,6 +88,22 @@ The one page that isn't built yet, `/users/new`, is a `PlaceholderPage`. To buil
 - **Delete** is on the edit page and asks first. S1 refuses with `409` while the machine has reports; the page shows its message and keeps the machine.
 - After a save or a delete, the next page shows a one-time notice ("Saved your changes.", "Deleted CNC Lathe 01."). Send it with `navigate(to, { state: flash('…') })` and read it with `useFlash()`. A reload doesn't show it again.
 
+## Loading, empty and error states
+
+Every page that loads data goes through the same states before it has something to show. The components are in `src/components/PageStates.tsx`:
+
+| State | Component | What the user sees |
+| --- | --- | --- |
+| Loading | `<Loading>Loading the reports…</Loading>` | The message over a loading bar. It's a live region, so screen readers announce it at once, but it only fades in after 0.3 s, so a quick answer doesn't make the page flicker. |
+| Nothing to show | `<EmptyState title="No reports yet" action={…}>` | A dashed frame with what that means and, usually, the way forward: Report a fault, Add the first machine. |
+| Failed | `<LoadError message={…} onRetry={retry} />` | The error (`errorMessage()`: the server's message, or "Can't reach the server") and a **Try again** button. |
+
+- The data hooks (`useMachines()`, `useMachineHistory()`, the reports list) return a `retry()` for `LoadError`.
+- The report page doesn't wait for a click: it keeps trying every 3 s after a network error or a 5xx, and keeps the last copy on screen meanwhile.
+- When a lookup fails but the page can still work, it says so in place: "Unknown machine" in the reports list, "Couldn't load the photo." on a report.
+- A page that crashes while rendering shows "Something went wrong" inside the frame (`<ErrorPage framed />` in `routes.tsx`), so the menu still works and **Back to reports** gets the user out. Only a crash in the frame itself, or on the login page, takes the whole screen.
+- Saving and deleting have their own states: the button says "Saving…" and is disabled, and a failure shows the server's message above the form.
+
 ## Theme
 
 A game pause menu over a city skyline, in the style of the GTA 5 menu over GTA 6's Vice City. It comes in two themes: day (light) and night (dark). All of it is in `src/index.css`:
@@ -124,6 +143,24 @@ Vitest runs in jsdom, with the same MSW handlers answering every request; an unh
   ```
 
 - The mock database and the session are reset after each test.
+- `npx vitest run src/pages/ReportsPage.test.tsx` runs one file; `npx vitest run -t "pages through"` runs the tests whose name matches.
+
+What the tests cover:
+
+| File | Covers |
+| --- | --- |
+| `App.test.tsx` | Signing in and out, returning to the page asked for, the route guards, an expired session |
+| `components/AppLayout.test.tsx` | The menu and the role tag for each role, the selected tab, signing out |
+| `components/*.test.tsx` | The badges, `Pagination`, the loading/empty/error components, the clock, the Day/Night switch |
+| `pages/NewReportPage.test.tsx` | The machine dropdown, the photo checks and preview, the upload and its errors |
+| `pages/ReportPage.test.tsx` | A done and a failed report, someone else's report, polling every 3 s until done, retrying after a `503` |
+| `pages/ReportsPage.test.tsx` | Each role's list, every filter, the pages, the empty states, refreshing while a report is pending |
+| `pages/MachinesPage.test.tsx` | When each machine is due, the history, adding, editing and deleting, S1's `400` and `409` |
+| `pages/PageStates.test.tsx` | Loading, empty and failed states on every page, and Try again |
+| `pages/ErrorPage.test.tsx` | A crash on its own and inside the frame |
+| `api/http.test.ts`, `auth/session.test.ts` | The Bearer token, signing out on `401`, the stored session |
+| `mocks/handlers.test.ts` | That the mock API keeps the spec's rules: roles, ownership, status codes, the report lifecycle |
+| `schedule.test.ts`, `format.test.ts` | When a service is due, and how dates and sizes are shown |
 - jsdom has no `URL.createObjectURL`, so `src/test/setup.ts` hands out fake `blob:` URLs. jsdom never loads images anyway.
 - `user.upload()` drops files that don't match the input's `accept`, like the file dialog. To test what the page does with such a file, use `userEvent.setup({ applyAccept: false })`.
 - To test polling, fake `setTimeout`, `clearTimeout` and `Date` with `shouldAdvanceTime: true`, then step with `vi.advanceTimersByTimeAsync()`. The mock AI reads the same faked clock (see `ReportPage.test.tsx`).

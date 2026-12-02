@@ -113,7 +113,7 @@ describe('reports list', () => {
     signInAs('tech1')
     renderApp('/reports?status=PENDING')
 
-    expect(await screen.findByText('No reports match these filters.')).toBeInTheDocument()
+    expect(await screen.findByText('No matching reports')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument()
   })
 
@@ -164,8 +164,9 @@ describe('reports list', () => {
     signInAs('tech1')
     renderApp('/reports?page=5')
 
-    expect(await screen.findByText(/There's no page 5/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Go to the last page' })).toHaveAttribute('href', '/reports')
+    expect(await screen.findByText("There's no page 5")).toBeInTheDocument()
+    expect(screen.getByText('All the reports fit on one page.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to page 1' })).toHaveAttribute('href', '/reports')
   })
 
   it('reads the page again while a report on it is pending, then stops', async () => {

@@ -326,13 +326,14 @@ code {
   resize: vertical;
 }
 
-/* Our own arrow, drawn in the theme's muted text colour: two triangles side by side */
+/* Our own arrow, drawn in the theme's muted text colour: two triangles side by side. Whole pixels, so the
+   two halves meet without a seam at any width. */
 .field select {
   appearance: none;
   padding-right: 2.75rem;
   background:
-    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 1.35rem center / 0.4rem 0.4rem no-repeat,
-    linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right 0.95rem center / 0.4rem 0.4rem no-repeat,
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 22px center / 8px 8px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right 14px center / 8px 8px no-repeat,
     var(--well);
   cursor: pointer;
 }
@@ -870,6 +871,58 @@ main.page-message {
 
 .report-back {
   margin: 2rem 0 0;
+}
+
+/* Loading, empty and failed: the states of a page before it has data to show (src/components/PageStates.tsx) */
+
+/* Fades in after a moment, so an answer that comes quickly doesn't make the page flicker */
+.loading {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 22rem;
+  margin: 0.5rem 0 1.5rem;
+  color: var(--muted);
+  animation: appear 0.2s 0.3s both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Like a game's empty save list: a dashed frame with the reason and the way forward */
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  margin: 0.5rem 0 1.5rem;
+  padding: 2.5rem 1.5rem;
+  border: 2px dashed var(--tint-strong);
+  text-align: center;
+}
+
+.empty-state-title {
+  margin: 0;
+  font: italic 800 1.5rem / 1.1 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.empty-state-text {
+  max-width: 34rem;
+  margin: 0;
+  color: var(--muted);
+}
+
+.empty-state-action {
+  margin-top: 0.6rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading {
+    animation: none;
+  }
 }
 
 /* Page header: the title and its line on the left, the page's actions on the right */

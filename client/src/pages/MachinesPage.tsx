@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import type { MachineDto } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
-import { LoadError } from '../components/LoadError'
+import { EmptyState, Loading, LoadError } from '../components/PageStates'
 import { DueBadge } from '../components/MachineBadges'
 import { formatDate } from '../format'
 import { useFlash } from '../hooks/useFlash'
@@ -36,17 +36,23 @@ export function MachinesPage() {
         </p>
       )}
 
-      {machines.status === 'loading' && (
-        <p className="muted" role="status">
-          Loading the machines…
-        </p>
-      )}
+      {machines.status === 'loading' && <Loading>Loading the machines…</Loading>}
       {machines.status === 'error' && <LoadError message={machines.message} onRetry={machines.retry} />}
       {machines.status === 'ready' && machines.machines.length === 0 && (
-        <p className="notice">
-          No machines yet.{' '}
-          {isManager ? <Link to="/machines/new">Add the first one.</Link> : 'A manager can add them.'}
-        </p>
+        <EmptyState
+          title="No machines yet"
+          action={
+            isManager && (
+              <Link className="button button-primary" to="/machines/new">
+                Add the first machine
+              </Link>
+            )
+          }
+        >
+          {isManager
+            ? 'Add the machines in the plant, and the team can report faults on them.'
+            : 'A manager adds the machines in the plant. Then you can report faults on them.'}
+        </EmptyState>
       )}
       {machines.status === 'ready' && machines.machines.length > 0 && (
         <table className="data-table machine-table">

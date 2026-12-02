@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { errorMessage, isApiError } from '../api/errors'
 import { createMachine, deleteMachine, updateMachine } from '../api/machines'
 import { MAX_MACHINE_TEXT_LENGTH, MAX_SERVICE_INTERVAL_DAYS, type MachineDto, type MachineRequest } from '../api/types'
-import { LoadError } from '../components/LoadError'
+import { Loading, LoadError } from '../components/PageStates'
 import { sentence } from '../format'
 import { flash } from '../hooks/useFlash'
 import { useMachines } from '../hooks/useMachines'
@@ -26,11 +26,7 @@ export function EditMachinePage() {
   const machines = useMachines()
 
   if (machines.status === 'loading') {
-    return (
-      <p className="muted" role="status">
-        Loading the machine…
-      </p>
-    )
+    return <Loading>Loading the machine…</Loading>
   }
   if (machines.status === 'error') {
     return (

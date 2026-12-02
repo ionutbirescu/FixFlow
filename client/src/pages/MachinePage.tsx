@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router'
 import type { MachineDto } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
-import { LoadError } from '../components/LoadError'
+import { EmptyState, Loading, LoadError } from '../components/PageStates'
 import { DueBadge, MaintenanceTypeBadge } from '../components/MachineBadges'
 import { formatDate, formatDay } from '../format'
 import { useFlash } from '../hooks/useFlash'
@@ -20,11 +20,7 @@ function MachineView({ id }: { id: string }) {
   const notice = useFlash()
 
   if (machines.status === 'loading') {
-    return (
-      <p className="muted" role="status">
-        Loading the machine…
-      </p>
-    )
+    return <Loading>Loading the machine…</Loading>
   }
   if (machines.status === 'error') {
     return (
@@ -109,15 +105,17 @@ function MachineDetail({ machine, notice }: { machine: MachineDto; notice: strin
           <h2>Maintenance history</h2>
           <Link to={`/reports?machine=${machine.id}`}>Reports for this machine</Link>
         </div>
-        {history.status === 'loading' && (
-          <p className="muted" role="status">
-            Loading the history…
-          </p>
+        {history.status === 'loading' && <Loading>Loading the history…</Loading>}
+        {history.status === 'error' && <LoadError message={history.message} onRetry={history.retry} />}
+        {history.status === 'not-found' && (
+          <EmptyState title="Machine deleted" action={<Link to="/machines">Back to machines</Link>}>
+            Someone deleted this machine while you were looking at it.
+          </EmptyState>
         )}
-        {history.status === 'error' && <p className="notice notice-error">{history.message}</p>}
-        {history.status === 'not-found' && <p className="notice">This machine has just been deleted.</p>}
         {history.status === 'ready' && history.events.length === 0 && (
-          <p className="muted">No maintenance logged yet.</p>
+          <EmptyState title="No maintenance logged yet">
+            Until the first preventive service, the next one is counted from the installation day.
+          </EmptyState>
         )}
         {history.status === 'ready' && history.events.length > 0 && (
           <table className="data-table history-table">
