@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import type { UserEvent } from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createReport, POLL_INTERVAL_MS } from '../api/reports'
 import { getDb, MACHINE_IDS, mockSettings, USER_IDS } from '../mocks/db'
@@ -20,6 +21,15 @@ async function rows() {
       const cells = within(row).getAllByRole('cell')
       return [cells[0], cells[1], cells[3], cells[4]].map((cell) => cell.textContent)
     })
+}
+
+/**
+ * Picks `name` in the Machine filter. The machines come from their own request, which can answer after the
+ * reports do, so wait for the option first.
+ */
+async function filterByMachine(user: UserEvent, name: string) {
+  await screen.findByRole('option', { name })
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Machine' }), name)
 }
 
 /** Adds `count` of tech1's reports, a minute apart, older than the seeded ones */
@@ -76,7 +86,9 @@ describe('reports list', () => {
     await user.click(await screen.findByRole('link', { name: 'Oil leak under the main cylinder again' }))
 
     expect(router.state.location.pathname).toBe('/reports/00000000-0000-4000-8000-000000000302')
-    expect(await screen.findByRole('heading', { name: 'Report' })).toBeInTheDocument()
+    // Not the "Report" heading: the page swaps it for a new one when the report arrives, so a heading found
+    // while it loads can be gone by the time it's checked. The description is only there once it has loaded.
+    expect(await screen.findByText('Oil leak under the main cylinder again')).toHaveClass('report-description')
   })
 
   it('filters by status and by machine, in the URL, and clears the filters', async () => {
@@ -89,7 +101,7 @@ describe('reports list', () => {
     await waitFor(async () => expect(await rows()).toEqual([['Coolant pump does not start', 'CNC Lathe 01', 'Failed', '—None']]))
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'Any status')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Machine' }), 'Hydraulic Press 02')
+    await filterByMachine(user, 'Hydraulic Press 02')
     expect(router.state.location.search).toBe(`?machine=${MACHINE_IDS.hydraulicPress}`)
     await waitFor(async () => expect((await rows()).map(([description]) => description)).toEqual(['Oil leak under the main cylinder again']))
 
@@ -154,7 +166,7 @@ describe('reports list', () => {
     const { router, user } = renderApp('/reports?page=2')
     await screen.findByText('11–16 of 16 reports')
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Machine' }), 'CNC Lathe 01')
+    await filterByMachine(user, 'CNC Lathe 01')
 
     expect(router.state.location.search).toBe(`?machine=${MACHINE_IDS.cncLathe}`)
     expect(await screen.findByText('1–10 of 13 reports')).toBeInTheDocument()

@@ -101,7 +101,8 @@ describe('new report page', () => {
     await user.type(screen.getByRole('textbox', { name: 'Description' }), '  Oil leak under the main cylinder  ')
     await user.click(screen.getByRole('button', { name: 'Send report' }))
 
-    expect(await screen.findByRole('heading', { name: 'Report' })).toBeInTheDocument()
+    // The report page has loaded the new report (its heading alone could be the loading one, about to be replaced)
+    expect(await screen.findByText('Oil leak under the main cylinder')).toHaveClass('report-description')
     const report = getDb().reports.at(-1)!
     expect(report).toMatchObject({
       machineId: MACHINE_IDS.hydraulicPress,
