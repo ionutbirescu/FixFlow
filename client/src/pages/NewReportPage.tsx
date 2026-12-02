@@ -1,9 +1,10 @@
 import { type ChangeEvent, type FormEvent, useEffect, useId, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { errorMessage, isApiError } from '../api/errors'
 import { createReport } from '../api/reports'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
+import { LoadError } from '../components/LoadError'
 import { API_MOCKING } from '../config'
 import { formatBytes } from '../format'
 import { useMachines } from '../hooks/useMachines'
@@ -16,6 +17,9 @@ export function NewReportPage() {
   const navigate = useNavigate()
   const { session } = useAuth()
   const machines = useMachines()
+  // "Report a fault" on a machine's page links here with ?machine=<id>
+  const [params] = useSearchParams()
+  const preselected = params.get('machine') ?? ''
   const photoInput = useRef<HTMLInputElement>(null)
   // The picked file, and a blob: URL to show it before it is sent
   const [photo, setPhoto] = useState<{ file: File; preview: string } | null>(null)
@@ -84,14 +88,7 @@ export function NewReportPage() {
         </p>
       )}
 
-      {machines.status === 'error' && (
-        <div className="notice notice-error notice-row" role="alert">
-          <span>{machines.message}</span>
-          <button className="button button-small" type="button" onClick={machines.retry}>
-            Try again
-          </button>
-        </div>
-      )}
+      {machines.status === 'error' && <LoadError message={machines.message} onRetry={machines.retry} />}
 
       {machines.status === 'ready' && machines.machines.length === 0 && (
         <p className="notice">
@@ -103,7 +100,18 @@ export function NewReportPage() {
       <form className="report-form" onSubmit={handleSubmit}>
         <label className="field">
           <span>Machine</span>
-          <select name="machineId" required defaultValue="" disabled={machines.status !== 'ready'}>
+          <select
+            // Mounted again once the machines are in, so the default can pick one of them
+            key={machines.status}
+            name="machineId"
+            required
+            defaultValue={
+              machines.status === 'ready' && machines.machines.some((machine) => machine.id === preselected)
+                ? preselected
+                : ''
+            }
+            disabled={machines.status !== 'ready'}
+          >
             <option value="" disabled>
               {machines.status === 'loading' ? 'Loading machines…' : 'Choose a machine'}
             </option>

@@ -1,13 +1,12 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createReport } from '../api/reports'
+import { createReport, POLL_INTERVAL_MS } from '../api/reports'
 import { S2_URL } from '../config'
 import { MACHINE_IDS, mockSettings } from '../mocks/db'
 import { cors } from '../mocks/handlers'
 import { server } from '../mocks/server'
 import { renderApp, signInAs } from '../test/utils'
-import { POLL_INTERVAL_MS } from './ReportPage'
 
 // The seeded reports (src/mocks/db.ts): tech1's coolant pump failed, tech1's press leak is HIGH, and the
 // smoking compressor is manager1's.

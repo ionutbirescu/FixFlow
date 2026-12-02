@@ -7,6 +7,8 @@ import {
   type CreateUserRequest,
   type ErrorResponse,
   IMAGE_TYPES,
+  MAX_MACHINE_TEXT_LENGTH,
+  MAX_SERVICE_INTERVAL_DAYS,
   type LoginRequest,
   type LoginResponse,
   type MachineDto,
@@ -213,7 +215,7 @@ export const handlers = [
     const machine = db.machines.find((candidate) => candidate.id === params.id)
     if (!machine) fail(request, 404, `Machine ${params.id} not found`)
     if (db.reports.some((report) => report.machineId === params.id)) {
-      fail(request, 409, `${machine.name} still has reports and can't be deleted`)
+      fail(request, 409, `${machine.name} still has reports, so it can't be deleted`)
     }
     db.machines = db.machines.filter((candidate) => candidate.id !== params.id)
     db.history = db.history.filter((event) => event.machineId !== params.id)
@@ -309,11 +311,21 @@ async function readMachine(request: Request): Promise<MachineRequest> {
   const installedAt = body.installedAt
   const serviceIntervalDays = body.serviceIntervalDays
   if (!name || !model || !location) fail(request, 400, 'name, model and location are required')
+  for (const [field, value] of Object.entries({ name, model, location })) {
+    if (value.length > MAX_MACHINE_TEXT_LENGTH) {
+      fail(request, 400, `${field} must be at most ${MAX_MACHINE_TEXT_LENGTH} characters long`)
+    }
+  }
   if (typeof installedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(installedAt) || Number.isNaN(Date.parse(installedAt))) {
     fail(request, 400, 'installedAt must be a date like 2021-03-10')
   }
-  if (typeof serviceIntervalDays !== 'number' || !Number.isInteger(serviceIntervalDays) || serviceIntervalDays < 1) {
-    fail(request, 400, 'serviceIntervalDays must be a whole number of at least 1')
+  if (
+    typeof serviceIntervalDays !== 'number' ||
+    !Number.isInteger(serviceIntervalDays) ||
+    serviceIntervalDays < 1 ||
+    serviceIntervalDays > MAX_SERVICE_INTERVAL_DAYS
+  ) {
+    fail(request, 400, `serviceIntervalDays must be between 1 and ${MAX_SERVICE_INTERVAL_DAYS}`)
   }
   return { name, model, location, installedAt, serviceIntervalDays }
 }

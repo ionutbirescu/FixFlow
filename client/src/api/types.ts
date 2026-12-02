@@ -44,3 +44,12 @@ export const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const satisfi
 /** What `POST /reports` accepts as `image`: a JPG or PNG (else 415) of at most 10 MB (else 413). */
 export const IMAGE_TYPES = ['image/jpeg', 'image/png'] as const
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
+export const MAINTENANCE_TYPES = ['PREVENTIVE', 'CORRECTIVE', 'INSPECTION'] as const satisfies readonly MaintenanceType[]
+
+/**
+ * S1's limits on `MachineRequest`, beyond the spec's: name, model and location are at most 100 characters
+ * (the database columns), and the service interval is 1 to 3650 days. Over them, S1 answers 400.
+ */
+export const MAX_MACHINE_TEXT_LENGTH = 100
+export const MAX_SERVICE_INTERVAL_DAYS = 3650

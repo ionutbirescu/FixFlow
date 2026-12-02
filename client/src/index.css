@@ -262,6 +262,18 @@ code {
   font-size: 0.95rem;
 }
 
+.button-danger {
+  background: var(--red);
+  color: var(--on-red);
+}
+
+/* A link styled as a button that leads nowhere right now, e.g. "Next" on the last page */
+.button[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+
 /* Forms and messages */
 
 .field {
@@ -612,12 +624,15 @@ main.page-message {
 /* Report status and severity: the same tag as the role, in the colour of how urgent it is */
 
 .badge[data-status='PENDING'],
-.badge[data-severity='MEDIUM'] {
+.badge[data-severity='MEDIUM'],
+.badge[data-due='soon'] {
   background: var(--gold);
 }
 
 .badge[data-status='DONE'],
-.badge[data-severity='LOW'] {
+.badge[data-severity='LOW'],
+.badge[data-due='ok'],
+.badge[data-maintenance='PREVENTIVE'] {
   background: var(--teal);
 }
 
@@ -626,9 +641,17 @@ main.page-message {
 }
 
 .badge[data-status='FAILED'],
-.badge[data-severity='CRITICAL'] {
+.badge[data-severity='CRITICAL'],
+.badge[data-due='overdue'] {
   background: var(--red);
   color: var(--on-red);
+}
+
+/* Corrective work and inspections don't count towards the schedule, so they stay neutral */
+.badge[data-maintenance='CORRECTIVE'],
+.badge[data-maintenance='INSPECTION'] {
+  background: var(--tint-strong);
+  color: var(--text);
 }
 
 .severity {
@@ -847,6 +870,227 @@ main.page-message {
 
 .report-back {
   margin: 2rem 0 0;
+}
+
+/* Page header: the title and its line on the left, the page's actions on the right */
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.page-head h1 {
+  margin-bottom: 0.5rem;
+}
+
+.page-head p {
+  margin: 0;
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 2rem 0 0.75rem;
+}
+
+.section-head h2 {
+  margin: 0;
+}
+
+/* The reports list: filters in a row, then the table and the pages */
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: 0 1rem;
+  align-items: end;
+  margin-bottom: 0.5rem;
+}
+
+.filters-clear {
+  justify-self: start;
+  margin-bottom: 1.1rem;
+}
+
+.list-count {
+  margin-bottom: 0.25rem;
+  font-size: 0.95rem;
+}
+
+/* The last page stays on screen, dimmed, while the next one loads */
+.list-results[aria-busy='true'] {
+  opacity: 0.6;
+  transition: opacity 0.2s 0.15s;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.pagination-at {
+  color: var(--muted);
+  font: 700 0.95rem / 1 var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Tables: rows are menu bars with 3px between them, like the tabs */
+
+.data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 3px;
+}
+
+.data-table th {
+  padding: 0.25rem 0.85rem;
+  color: var(--muted);
+  font: 700 0.8rem / 1 var(--display);
+  letter-spacing: 0.14em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: 0.7rem 0.85rem;
+  background: var(--well);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* The main cell takes the room that's left and cuts long text short, unless it should wrap */
+.data-table .cell-main {
+  width: 45%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.data-table .cell-wrap {
+  white-space: normal;
+}
+
+.data-table tbody tr {
+  position: relative;
+}
+
+.data-table tbody tr:has(.row-link):hover td {
+  background: var(--tint-strong);
+}
+
+/* The row's link covers the whole row, so the row is one click target */
+.row-link {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.row-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.row-link:focus-visible {
+  outline: none;
+}
+
+.row-link:focus-visible::after {
+  outline: 2px solid var(--pink);
+  outline-offset: -2px;
+}
+
+.due {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+}
+
+/* Machine form and delete */
+
+.machine-form,
+.danger-zone {
+  max-width: 40rem;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0 1rem;
+}
+
+.danger-zone {
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--tint-strong);
+}
+
+.danger-zone .notice-row .form-actions {
+  margin: 0;
+}
+
+/* Narrow screens: each table row becomes a card, the main cell across the top */
+@media (max-width: 700px) {
+  .data-table,
+  .data-table tbody {
+    display: block;
+  }
+
+  .data-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .data-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 1rem;
+    align-items: center;
+    margin-bottom: 3px;
+    padding: 0.75rem 0.85rem;
+    background: var(--well);
+  }
+
+  .data-table tbody tr:has(.row-link):hover {
+    background: var(--tint-strong);
+  }
+
+  .data-table td,
+  .data-table tbody tr:has(.row-link):hover td {
+    display: block;
+    padding: 0;
+    background: none;
+  }
+
+  .data-table .cell-main {
+    flex-basis: 100%;
+    order: -1;
+    width: auto;
+    max-width: none;
+    white-space: normal;
+  }
 }
 
 @media (max-width: 800px) {

@@ -7,6 +7,9 @@ import type {
   ReportSummaryPage,
 } from './types'
 
+/** How long the client waits between two reads of a PENDING report, as openapi.yaml agrees with S2 */
+export const POLL_INTERVAL_MS = 3000
+
 /**
  * `POST /reports` (S1, multipart). Answers 202 with the new report's ID; poll `getReport` until it is
  * `DONE` or `FAILED`. 413: image over 10 MB. 415: not a JPG or PNG.
