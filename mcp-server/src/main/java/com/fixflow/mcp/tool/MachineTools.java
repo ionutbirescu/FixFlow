@@ -30,4 +30,9 @@ public class MachineTools {
         int boundedLimit = Math.clamp(limit, 1, 100);
         return machineQueryRepository.findHistoryByMachineId(machineId, boundedLimit);
     }
+
+    @Tool(name = "get_maintenance_schedule", description = "Get a machine's next preventive service due date and how many days until it is due (negative when overdue)")
+    public MaintenanceScheduleResult getMaintenanceSchedule(@ToolParam(description = "UUID of the machine") UUID machineId) {
+        return machineQueryRepository.findMaintenanceSchedule(machineId).orElse(null);
+    }
 }

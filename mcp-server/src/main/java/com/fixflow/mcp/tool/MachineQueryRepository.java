@@ -8,6 +8,10 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,6 +50,40 @@ public class MachineQueryRepository {
                 .param("limit", limit)
                 .query(MachineQueryRepository::mapMaintenanceEventRow)
                 .list();
+    }
+
+    public Optional<MaintenanceScheduleResult> findMaintenanceSchedule(UUID machineId) {
+        Optional<MachineDto> machine = findById(machineId);
+        if (machine.isEmpty()) {
+            return Optional.empty();
+        }
+
+        String sql = """
+                SELECT performed_at
+                FROM maintenance_events
+                WHERE machine_id = :machineId
+                  AND type = 'PREVENTIVE'
+                ORDER BY performed_at DESC
+                LIMIT 1
+                """;
+        Optional<Instant> lastPreventiveServiceAt = jdbcClient.sql(sql)
+                .param("machineId", machineId)
+                .query((rs, rowNum) -> rs.getTimestamp("performed_at").toInstant())
+                .optional();
+
+        MachineDto machineDto = machine.get();
+        LocalDate baseline = lastPreventiveServiceAt
+                .map(instant -> instant.atZone(ZoneOffset.UTC).toLocalDate())
+                .orElse(machineDto.installedAt());
+        LocalDate nextServiceDueDate = baseline.plusDays(machineDto.serviceIntervalDays());
+        long daysUntilDue = ChronoUnit.DAYS.between(LocalDate.now(ZoneOffset.UTC), nextServiceDueDate);
+
+        return Optional.of(new MaintenanceScheduleResult(
+                machineId,
+                lastPreventiveServiceAt.orElse(null),
+                machineDto.serviceIntervalDays(),
+                nextServiceDueDate,
+                daysUntilDue));
     }
 
     private static MachineDto mapMachineRow(ResultSet rs, int rowNum) throws SQLException {

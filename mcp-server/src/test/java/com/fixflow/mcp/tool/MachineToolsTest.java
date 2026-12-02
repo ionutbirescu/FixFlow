@@ -17,6 +17,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MachineToolsTest extends AbstractMcpServerIntegrationTest {
 
     private static final UUID CNC_LATHE_ID = UUID.fromString("00000000-0000-4000-8000-000000000101");
+    private static final UUID HYDRAULIC_PRESS_ID = UUID.fromString("00000000-0000-4000-8000-000000000102");
+    private static final UUID CONVEYOR_BELT_ID = UUID.fromString("00000000-0000-4000-8000-000000000103");
+    private static final UUID AIR_COMPRESSOR_ID = UUID.fromString("00000000-0000-4000-8000-000000000104");
+    private static final UUID WELDING_ROBOT_ID = UUID.fromString("00000000-0000-4000-8000-000000000105");
 
     @Autowired
     private MachineTools machineTools;
@@ -66,5 +70,53 @@ class MachineToolsTest extends AbstractMcpServerIntegrationTest {
     @Test
     void getMachineHistoryReturnsEmptyForAMachineWithNoEvents() {
         assertThat(machineTools.getMachineHistory(UUID.randomUUID(), 10)).isEmpty();
+    }
+
+    @Test
+    void getMaintenanceScheduleReturnsNullForAnUnknownMachine() {
+        assertThat(machineTools.getMaintenanceSchedule(UUID.randomUUID())).isNull();
+    }
+
+    @Test
+    void getMaintenanceScheduleForCncLatheIsDueInTwentyFiveDays() {
+        MaintenanceScheduleResult schedule = machineTools.getMaintenanceSchedule(CNC_LATHE_ID);
+
+        assertThat(schedule).isNotNull();
+        assertThat(schedule.machineId()).isEqualTo(CNC_LATHE_ID);
+        assertThat(schedule.serviceIntervalDays()).isEqualTo(90);
+        assertThat(schedule.lastPreventiveServiceAt()).isNotNull();
+        assertThat(schedule.daysUntilDue()).isEqualTo(25);
+    }
+
+    @Test
+    void getMaintenanceScheduleForHydraulicPressIsSeventyDaysOverdue() {
+        MaintenanceScheduleResult schedule = machineTools.getMaintenanceSchedule(HYDRAULIC_PRESS_ID);
+
+        assertThat(schedule).isNotNull();
+        assertThat(schedule.daysUntilDue()).isEqualTo(-70);
+    }
+
+    @Test
+    void getMaintenanceScheduleForConveyorBeltIsDueInThreeDays() {
+        MaintenanceScheduleResult schedule = machineTools.getMaintenanceSchedule(CONVEYOR_BELT_ID);
+
+        assertThat(schedule).isNotNull();
+        assertThat(schedule.daysUntilDue()).isEqualTo(3);
+    }
+
+    @Test
+    void getMaintenanceScheduleForAirCompressorIsDueInEightDays() {
+        MaintenanceScheduleResult schedule = machineTools.getMaintenanceSchedule(AIR_COMPRESSOR_ID);
+
+        assertThat(schedule).isNotNull();
+        assertThat(schedule.daysUntilDue()).isEqualTo(8);
+    }
+
+    @Test
+    void getMaintenanceScheduleForWeldingRobotIsDueInThirtyFiveDays() {
+        MaintenanceScheduleResult schedule = machineTools.getMaintenanceSchedule(WELDING_ROBOT_ID);
+
+        assertThat(schedule).isNotNull();
+        assertThat(schedule.daysUntilDue()).isEqualTo(35);
     }
 }
