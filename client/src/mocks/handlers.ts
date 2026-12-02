@@ -15,6 +15,8 @@ import {
   type MachineRequest,
   type MaintenanceEventDto,
   MAX_IMAGE_BYTES,
+  MAX_PASSWORD_BYTES,
+  MIN_PASSWORD_LENGTH,
   REPORT_STATUSES,
   type ReportDetailDto,
   type ReportStatus,
@@ -23,6 +25,7 @@ import {
   type Role,
   ROLES,
   type UserDto,
+  USERNAME_PATTERN,
 } from '../api/types'
 import { S1_URL, S2_URL } from '../config'
 import { getDb, type MockUser, settle } from './db'
@@ -67,6 +70,16 @@ export const handlers = [
     const role = body.role
     if (!username || !password || !isRole(role)) {
       fail(request, 400, 'username, password and role (TECHNICIAN or MANAGER) are required')
+    }
+    // S1's rules, in S1's words
+    if (!USERNAME_PATTERN.test(username)) {
+      fail(request, 400, 'username must be 3 to 50 letters, digits, dots, dashes or underscores')
+    }
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      fail(request, 400, `password must be at least ${MIN_PASSWORD_LENGTH} characters long`)
+    }
+    if (new TextEncoder().encode(password).length > MAX_PASSWORD_BYTES) {
+      fail(request, 400, `password must be at most ${MAX_PASSWORD_BYTES} bytes long`)
     }
     const { users } = getDb()
     if (users.some((user) => user.username === username)) fail(request, 409, `Username ${username} is already taken`)

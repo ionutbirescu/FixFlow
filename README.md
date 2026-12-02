@@ -208,8 +208,9 @@ About 10 minutes. Steps 1 to 9 are the end-to-end flow: login → upload → rep
 | 12 | In **Machines**, click **Add machine**: Lathe 06, Haas ST-20, Hall C, installed today, service every 30 days. | Its page says "Added Lathe 06.": next service in 30 days, no history yet. |
 | 13 | Click **Edit** → **Delete machine** → **Delete**. | Back on the list: "Deleted Lathe 06." |
 | 14 | Open Hydraulic Press 02 → **Edit** → **Delete machine** → **Delete**. | Refused: it still has reports (S1 answers `409`), so it stays. |
-| 15 | *Optional, the failure path:* send a report with `#fail` in the description. Mock AI only: the mock API, or S2 with profile `mock`. | The report turns *Failed* and says why. |
-| 16 | *Optional, whole system:* open a pending report, stop S2, wait a few seconds, then start it again. | The page says it can't reach the server and keeps trying. Kafka keeps the event, so once S2 is back the report still turns *Done*. |
+| 15 | Open **Add user**: username `tech2`, a password of 6 characters or more, role Technician → **Add user**. Then sign out and sign in as `tech2`. | "Added tech2 as a technician." tech2 can sign in right away and starts at "No reports yet". |
+| 16 | *Optional, the failure path:* send a report with `#fail` in the description. Mock AI only: the mock API, or S2 with profile `mock`. | The report turns *Failed* and says why. |
+| 17 | *Optional, whole system:* open a pending report, stop S2, wait a few seconds, then start it again. | The page says it can't reach the server and keeps trying. Kafka keeps the event, so once S2 is back the report still turns *Done*. |
 
 ### When something goes wrong
 

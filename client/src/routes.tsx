@@ -2,6 +2,7 @@ import { Navigate, type RouteObject } from 'react-router'
 import { RequireAuth, RequireRole } from './auth/guards'
 import { MANAGER_ONLY } from './auth/roles'
 import { AppLayout } from './components/AppLayout'
+import { AddUserPage } from './pages/AddUserPage'
 import { ErrorPage } from './pages/ErrorPage'
 import { LoginPage } from './pages/LoginPage'
 import { EditMachinePage, NewMachinePage } from './pages/MachineFormPage'
@@ -9,7 +10,6 @@ import { MachinePage } from './pages/MachinePage'
 import { MachinesPage } from './pages/MachinesPage'
 import { NewReportPage } from './pages/NewReportPage'
 import { NotFoundPage } from './pages/NotFoundPage'
-import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ReportPage } from './pages/ReportPage'
 import { ReportsPage } from './pages/ReportsPage'
 
@@ -42,12 +42,7 @@ export const routes: RouteObject[] = [
                     children: [
                       { path: 'machines/new', element: <NewMachinePage /> },
                       { path: 'machines/:id/edit', element: <EditMachinePage /> },
-                      {
-                        path: 'users/new',
-                        element: (
-                          <PlaceholderPage title="Add user">Create a technician or manager account.</PlaceholderPage>
-                        ),
-                      },
+                      { path: 'users/new', element: <AddUserPage /> },
                     ],
                   },
                   { path: '*', element: <NotFoundPage /> },

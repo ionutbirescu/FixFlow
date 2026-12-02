@@ -40,17 +40,35 @@ describe('mock API: auth', () => {
 
   it('lets only managers create users, with unique usernames', async () => {
     signInAs('tech1')
-    await expect(createUser({ username: 'tech2', password: 'x', role: 'TECHNICIAN' })).rejects.toMatchObject({
+    await expect(createUser({ username: 'tech2', password: 'secret1', role: 'TECHNICIAN' })).rejects.toMatchObject({
       response: { status: 403 },
     })
 
     signInAs('manager1')
-    await expect(createUser({ username: 'tech2', password: 'x', role: 'TECHNICIAN' })).resolves.toMatchObject({
+    await expect(createUser({ username: 'tech2', password: 'secret1', role: 'TECHNICIAN' })).resolves.toMatchObject({
       username: 'tech2',
       role: 'TECHNICIAN',
     })
-    await expect(createUser({ username: 'tech1', password: 'x', role: 'TECHNICIAN' })).rejects.toMatchObject({
+    await expect(createUser({ username: 'tech1', password: 'secret1', role: 'TECHNICIAN' })).rejects.toMatchObject({
       response: { status: 409 },
+    })
+  })
+
+  it('refuses usernames and passwords that S1 refuses', async () => {
+    signInAs('manager1')
+    const refused = (username: string, password: string) =>
+      expect(createUser({ username, password, role: 'TECHNICIAN' })).rejects.toMatchObject({
+        response: { status: 400 },
+      })
+
+    await refused('ab', 'secret1')
+    await refused('tech 2', 'secret1')
+    await refused('x'.repeat(51), 'secret1')
+    await refused('tech2', 'short')
+    // 37 characters, but 74 bytes in UTF-8
+    await refused('tech2', 'é'.repeat(37))
+    await expect(createUser({ username: 'a.b-c_9', password: 'x'.repeat(72), role: 'MANAGER' })).resolves.toMatchObject({
+      username: 'a.b-c_9',
     })
   })
 })

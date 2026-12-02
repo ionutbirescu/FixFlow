@@ -63,8 +63,6 @@ const page = await listReports({ status: 'DONE', size: 10 }, { signal })
 - `RequireRole roles={MANAGER_ONLY}` wraps the manager pages (`/machines/new`, `/machines/:id/edit`, `/users/new`). A technician who opens one gets a "No access" page, and the nav hides "Add user" from them.
 - The guards only decide what the browser shows. S1 and S2 check the role on every request.
 
-The one page that isn't built yet, `/users/new`, is a `PlaceholderPage`. To build it, replace its `element` in `routes.tsx`.
-
 ## Reports
 
 - `/reports/new` uploads a photo with a machine and a description. The photo must be a JPG or PNG of at most 10 MB; any other file is refused before the upload, with a message under the field. A valid one is previewed. After the upload, the page opens the new report.
@@ -87,6 +85,13 @@ The one page that isn't built yet, `/users/new`, is a `PlaceholderPage`. To buil
 - Managers get **Add machine** on the list (`/machines/new`) and **Edit** on a machine (`/machines/:id/edit`). The form follows S1's limits: name, model and location are 1 to 100 characters, the interval is 1 to 3650 days (`MAX_MACHINE_TEXT_LENGTH` and `MAX_SERVICE_INTERVAL_DAYS` in `src/api/types.ts`).
 - **Delete** is on the edit page and asks first. S1 refuses with `409` while the machine has reports; the page shows its message and keeps the machine.
 - After a save or a delete, the next page shows a one-time notice ("Saved your changes.", "Deleted CNC Lathe 01."). Send it with `navigate(to, { state: flash('…') })` and read it with `useFlash()`. A reload doesn't show it again.
+
+## Users
+
+- `/users/new` (managers) creates a sign-in with S1's `POST /auth/users`: a username, a password, and the role, Technician or Manager. The API has no list of users, so after adding one the form empties, says who was added, and waits for the next.
+- The form checks S1's rules before sending: the username is 3 to 50 letters, digits, dots, dashes or underscores, and the password at least 6 characters and at most 72 bytes (BCrypt's limit, so fewer characters with accents or emoji). The limits are in `src/api/types.ts`. The message under a field says what's wrong with it ("No spaces…", "“é” isn't allowed…") and the hint gives the rule.
+- A taken username (`409`) shows under the username. Any other failure shows above the form, and what was typed stays.
+- FixFlow doesn't email anyone, so the manager passes the password on. **Show** reveals it, to check it first.
 
 ## Loading, empty and error states
 
@@ -156,6 +161,7 @@ What the tests cover:
 | `pages/ReportPage.test.tsx` | A done and a failed report, someone else's report, polling every 3 s until done, retrying after a `503` |
 | `pages/ReportsPage.test.tsx` | Each role's list, every filter, the pages, the empty states, refreshing while a report is pending |
 | `pages/MachinesPage.test.tsx` | When each machine is due, the history, adding, editing and deleting, S1's `400` and `409` |
+| `pages/AddUserPage.test.tsx` | Adding a technician and a manager, S1's rules checked before sending, a taken username, failures and sending again, Show/Hide |
 | `pages/PageStates.test.tsx` | Loading, empty and failed states on every page, and Try again |
 | `pages/ErrorPage.test.tsx` | A crash on its own and inside the frame |
 | `api/http.test.ts`, `auth/session.test.ts` | The Bearer token, signing out on `401`, the stored session |
