@@ -1,41 +1,30 @@
 package com.fixflow.mcp;
 
 import org.flywaydb.core.Flyway;
-import org.junit.jupiter.api.BeforeAll;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 
-@Testcontainers
 public abstract class AbstractMcpServerIntegrationTest {
 
     static final String READONLY_USER = "fixflow_readonly_test";
     static final String READONLY_PASSWORD = "fixflow_readonly_test";
 
-    @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
-    private static boolean prepared = false;
-
-    @BeforeAll
-    static synchronized void migrateAndCreateReadOnlyRole() {
-        if (prepared) {
-            return;
-        }
+    static {
+        POSTGRES.start();
         Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .locations("classpath:db/migration")
                 .load()
                 .migrate();
         createReadOnlyRole();
-        prepared = true;
     }
 
     private static void createReadOnlyRole() {
