@@ -5,6 +5,7 @@ import com.fixflow.contracts.ai.AiReportResult;
 import com.fixflow.contracts.model.Severity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.chat.client.ChatClient;
 
@@ -73,7 +74,15 @@ class GeminiAiReportServiceTest {
     @Test
     void constructorRejectsABlankApiKey() {
         assertThatExceptionOfType(IllegalStateException.class).isThrownBy(() ->
-                new GeminiAiReportService(" ", "gemini-2.0-flash", imagesDir.toString()));
+                new GeminiAiReportService(" ", "gemini-2.0-flash", "http://localhost:8090", imagesDir.toString()));
+    }
+
+    @Test
+    @Timeout(15)
+    void constructorFailsClearlyWhenTheMcpServerIsUnreachable() {
+        assertThatExceptionOfType(IllegalStateException.class).isThrownBy(() ->
+                        new GeminiAiReportService("test-api-key", "gemini-2.0-flash", "http://localhost:1", imagesDir.toString()))
+                .withMessageContaining("http://localhost:1");
     }
 
     private GeminiAiReportService serviceWithStubResponse(String response) {

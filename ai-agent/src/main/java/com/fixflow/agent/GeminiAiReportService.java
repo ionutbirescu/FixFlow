@@ -5,9 +5,13 @@ import com.fixflow.contracts.ai.AiReportResult;
 import com.fixflow.contracts.ai.AiReportService;
 import com.fixflow.contracts.model.Severity;
 import com.google.genai.Client;
+import io.modelcontextprotocol.client.McpClient;
+import io.modelcontextprotocol.client.McpSyncClient;
+import io.modelcontextprotocol.client.transport.HttpClientSseClientTransport;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.google.genai.GoogleGenAiChatModel;
 import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
+import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.io.ByteArrayResource;
@@ -19,6 +23,7 @@ import org.springframework.util.MimeTypeUtils;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -33,8 +38,9 @@ public class GeminiAiReportService implements AiReportService {
     public GeminiAiReportService(
             @Value("${GEMINI_API_KEY:}") String apiKey,
             @Value("${fixflow.gemini.model:gemini-2.0-flash}") String model,
+            @Value("${fixflow.mcp.url:http://localhost:8090}") String mcpServerUrl,
             @Value("${fixflow.images.dir:/data/images}") String imagesDir) {
-        this(buildChatClient(apiKey, model), imagesDir);
+        this(buildChatClient(apiKey, model, mcpServerUrl), imagesDir);
     }
 
     GeminiAiReportService(ChatClient chatClient, String imagesDir) {
@@ -42,7 +48,7 @@ public class GeminiAiReportService implements AiReportService {
         this.imagesDir = Path.of(imagesDir);
     }
 
-    private static ChatClient buildChatClient(String apiKey, String model) {
+    private static ChatClient buildChatClient(String apiKey, String model, String mcpServerUrl) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException("GEMINI_API_KEY must be set when the gemini profile is active");
         }
@@ -51,7 +57,24 @@ public class GeminiAiReportService implements AiReportService {
                 .genAiClient(genAiClient)
                 .defaultOptions(GoogleGenAiChatOptions.builder().model(model).build())
                 .build();
-        return ChatClient.builder(chatModel).build();
+        return ChatClient.builder(chatModel)
+                .defaultToolCallbacks(connectToMcpServer(mcpServerUrl))
+                .build();
+    }
+
+    private static SyncMcpToolCallbackProvider connectToMcpServer(String mcpServerUrl) {
+        try {
+            HttpClientSseClientTransport transport = HttpClientSseClientTransport.builder(mcpServerUrl)
+                    .connectTimeout(Duration.ofSeconds(5))
+                    .build();
+            McpSyncClient mcpSyncClient = McpClient.sync(transport)
+                    .initializationTimeout(Duration.ofSeconds(5))
+                    .build();
+            mcpSyncClient.initialize();
+            return new SyncMcpToolCallbackProvider(mcpSyncClient);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Failed to connect to the MCP server at " + mcpServerUrl, e);
+        }
     }
 
     @Override
