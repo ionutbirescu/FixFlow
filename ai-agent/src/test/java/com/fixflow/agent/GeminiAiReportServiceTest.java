@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,11 +60,42 @@ class GeminiAiReportServiceTest {
     }
 
     @Test
-    void generateThrowsAiReportExceptionWhenTheModelOutputIsNotValidJson() {
-        GeminiAiReportService service = serviceWithStubResponse("not json at all");
+    void generateThrowsAiReportExceptionAfterRetryingOnceWhenTheModelOutputIsNeverValidJson() {
+        AtomicInteger callCount = new AtomicInteger();
+        StubChatModel stubChatModel = new StubChatModel(prompt -> {
+            callCount.incrementAndGet();
+            return "not json at all";
+        });
+        GeminiAiReportService service = new GeminiAiReportService(ChatClient.builder(stubChatModel).build(), imagesDir.toString());
 
         assertThatExceptionOfType(AiReportException.class).isThrownBy(() ->
                 service.generate(REPORT_ID, imageId, MACHINE_ID, "Oil leak under the press"));
+        assertThat(callCount.get()).isEqualTo(2);
+    }
+
+    @Test
+    void generateSucceedsOnTheRetryAfterAFirstMalformedResponse() {
+        AtomicInteger callCount = new AtomicInteger();
+        StubChatModel stubChatModel = new StubChatModel(prompt -> {
+            if (callCount.incrementAndGet() == 1) {
+                return "not json at all";
+            }
+            return """
+                    {
+                      "report": "Valid on the second try",
+                      "severity": "MEDIUM",
+                      "recommendations": ["Keep monitoring"],
+                      "nextServiceDate": "2026-12-15"
+                    }
+                    """;
+        });
+        GeminiAiReportService service = new GeminiAiReportService(ChatClient.builder(stubChatModel).build(), imagesDir.toString());
+
+        AiReportResult result = service.generate(REPORT_ID, imageId, MACHINE_ID, "Oil leak under the press");
+
+        assertThat(callCount.get()).isEqualTo(2);
+        assertThat(result.report()).isEqualTo("Valid on the second try");
+        assertThat(result.severity()).isEqualTo(Severity.MEDIUM);
     }
 
     @Test

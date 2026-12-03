@@ -7,6 +7,7 @@ import com.fixflow.contracts.ai.AiReportResult;
 import com.fixflow.contracts.ai.AiReportService;
 import com.fixflow.contracts.model.Severity;
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientSseClientTransport;
@@ -45,6 +46,8 @@ public class GeminiAiReportService implements AiReportService {
     private static final BeanOutputConverter<GeneratedReport> OUTPUT_CONVERTER =
             new BeanOutputConverter<>(GeneratedReport.class);
     private static final ObjectMapper SCHEDULE_JSON_READER = new ObjectMapper();
+    private static final int GEMINI_TIMEOUT_MILLIS = 30_000;
+    private static final int MAX_GENERATE_ATTEMPTS = 2;
 
     private final ChatClient chatClient;
     private final MaintenanceScheduleLookup scheduleLookup;
@@ -78,7 +81,10 @@ public class GeminiAiReportService implements AiReportService {
         }
         McpSyncClient mcpSyncClient = connectToMcpServer(mcpServerUrl);
 
-        Client genAiClient = Client.builder().apiKey(apiKey).build();
+        Client genAiClient = Client.builder()
+                .apiKey(apiKey)
+                .httpOptions(HttpOptions.builder().timeout(GEMINI_TIMEOUT_MILLIS).build())
+                .build();
         GoogleGenAiChatModel chatModel = GoogleGenAiChatModel.builder()
                 .genAiClient(genAiClient)
                 .defaultOptions(GoogleGenAiChatOptions.builder().model(model).build())
@@ -133,20 +139,7 @@ public class GeminiAiReportService implements AiReportService {
     public AiReportResult generate(UUID reportId, UUID imageId, UUID machineId, String description) {
         ImageFile imageFile = readImage(imageId);
         try {
-            String prompt = REPORT_PROMPT_TEMPLATE.render(Map.of(
-                    "description", description,
-                    "format", OUTPUT_CONVERTER.getFormat()));
-
-            String rawResponse = chatClient.prompt()
-                    .user(u -> u.text(prompt).media(imageFile.mimeType(), imageFile.resource()))
-                    .call()
-                    .content();
-
-            GeneratedReport generated = rawResponse == null ? null : OUTPUT_CONVERTER.convert(rawResponse);
-
-            if (generated == null) {
-                throw new AiReportException("Gemini returned no report for report " + reportId);
-            }
+            GeneratedReport generated = generateWithRetryOnMalformedJson(reportId, imageFile, description);
 
             Optional<ScheduleInfo> schedule = scheduleLookup.lookup(machineId);
             Severity severity = schedule
@@ -162,6 +155,33 @@ public class GeminiAiReportService implements AiReportService {
         } catch (RuntimeException e) {
             throw new AiReportException("Gemini failed to generate a report for report " + reportId, e);
         }
+    }
+
+    private GeneratedReport generateWithRetryOnMalformedJson(UUID reportId, ImageFile imageFile, String description) {
+        String prompt = REPORT_PROMPT_TEMPLATE.render(Map.of(
+                "description", description,
+                "format", OUTPUT_CONVERTER.getFormat()));
+
+        RuntimeException lastFailure = null;
+        for (int attempt = 1; attempt <= MAX_GENERATE_ATTEMPTS; attempt++) {
+            String rawResponse = chatClient.prompt()
+                    .user(u -> u.text(prompt).media(imageFile.mimeType(), imageFile.resource()))
+                    .call()
+                    .content();
+            try {
+                GeneratedReport generated = rawResponse == null ? null : OUTPUT_CONVERTER.convert(rawResponse);
+                if (generated != null) {
+                    return generated;
+                }
+                lastFailure = new AiReportException("Gemini returned an empty response for report " + reportId);
+            } catch (RuntimeException e) {
+                lastFailure = e;
+            }
+        }
+        throw new AiReportException(
+                "Gemini returned no parsable report for report " + reportId
+                        + " after " + MAX_GENERATE_ATTEMPTS + " attempts",
+                lastFailure);
     }
 
     static Severity escalateSeverityIfOverdue(Severity aiSeverity, long daysUntilDue) {
