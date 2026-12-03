@@ -3,3 +3,8 @@ spring:
   kafka:
     listener:
       auto-startup: false
+
+fixflow:
+  s1:
+    webhook-secret: test-webhook-secret
+    webhook-initial-backoff-ms: 10
