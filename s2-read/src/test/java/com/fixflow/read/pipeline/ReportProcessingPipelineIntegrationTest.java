@@ -1,7 +1,10 @@
 package com.fixflow.read.pipeline;
 
+import com.fixflow.contracts.ai.AiReportResult;
+import com.fixflow.contracts.ai.AiReportService;
 import com.fixflow.contracts.event.ReportCreatedEvent;
 import com.fixflow.contracts.model.ReportStatus;
+import com.fixflow.contracts.model.Severity;
 import com.fixflow.contracts.webhook.ReportReadyWebhook;
 import com.fixflow.read.TestcontainersConfiguration;
 import com.fixflow.read.kafka.ReportCreatedHandler;
@@ -14,6 +17,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.client.RestClientException;
 
 import java.sql.Array;
@@ -29,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 @Import(TestcontainersConfiguration.class)
@@ -47,10 +52,16 @@ class ReportProcessingPipelineIntegrationTest {
     private ReportProcessingPipeline pipeline;
 
     @Autowired
+    private AiReportRepository aiReportRepository;
+
+    @Autowired
     private ReportCreatedHandler reportCreatedHandler;
 
     @Autowired
     private JdbcClient jdbcClient;
+
+    @MockitoSpyBean
+    private AiReportService aiReportService;
 
     @MockitoBean
     private S1WebhookClient s1WebhookClient;
@@ -141,6 +152,71 @@ class ReportProcessingPipelineIntegrationTest {
         assertThatThrownBy(() -> pipeline.handle(event))
                 .isInstanceOf(RestClientException.class)
                 .hasMessageContaining("S1 webhook unreachable");
+    }
+
+    @Test
+    void duplicateAfterCompletionSkipsAiAndWebhook() {
+        ReportCreatedEvent event = insertPendingReport("Oil leak under press");
+        pipeline.handle(event);
+
+        jdbcClient.sql("""
+                UPDATE reports
+                SET status = 'DONE', completed_at = now()
+                WHERE id = :reportId
+                """)
+                .param("reportId", event.reportId())
+                .update();
+
+        pipeline.handle(event);
+
+        verify(aiReportService, times(1))
+                .generate(event.reportId(), event.imageId(), event.machineId(), event.description());
+        verify(s1WebhookClient, times(1))
+                .notifyReportReady(ReportReadyWebhook.done(event.reportId()));
+        assertThat(countAiReports(event.reportId())).isEqualTo(1L);
+    }
+
+    @Test
+    void webhookRetryRecoverySkipsAiAndRetriesWebhook() {
+        ReportCreatedEvent event = insertPendingReport("Oil leak under press");
+        doThrow(new RestClientException("S1 webhook unreachable"))
+                .doNothing()
+                .when(s1WebhookClient)
+                .notifyReportReady(any());
+
+        assertThatThrownBy(() -> pipeline.handle(event))
+                .isInstanceOf(RestClientException.class)
+                .hasMessageContaining("S1 webhook unreachable");
+
+        pipeline.handle(event);
+
+        verify(aiReportService, times(1))
+                .generate(event.reportId(), event.imageId(), event.machineId(), event.description());
+        verify(s1WebhookClient, times(2))
+                .notifyReportReady(ReportReadyWebhook.done(event.reportId()));
+        assertThat(countAiReports(event.reportId())).isEqualTo(1L);
+    }
+
+    @Test
+    void insertIfAbsentGuardsAgainstUniqueConstraintRace() {
+        ReportCreatedEvent event = insertPendingReport("Oil leak under press");
+        AiReportResult result = new AiReportResult(
+                event.imageId(),
+                "Seal wear observed under press",
+                Severity.HIGH,
+                List.of("Replace hydraulic seal"),
+                LocalDate.now(ZoneOffset.UTC).plusDays(7));
+
+        assertThat(aiReportRepository.insertIfAbsent(event.reportId(), result)).isTrue();
+        assertThat(aiReportRepository.insertIfAbsent(event.reportId(), result)).isFalse();
+        assertThat(countAiReports(event.reportId())).isEqualTo(1L);
+    }
+
+    private long countAiReports(UUID reportId) {
+        return jdbcClient.sql("SELECT COUNT(*) FROM ai_reports WHERE report_id = :reportId")
+                .param("reportId", reportId)
+                .query(Long.class)
+                .single();
     }
 
     private ReportCreatedEvent insertPendingReport(String description) {
