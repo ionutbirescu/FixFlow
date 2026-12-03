@@ -8,13 +8,20 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.kafka.KafkaConnectionDetails;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -43,7 +50,9 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
+@ExtendWith(OutputCaptureExtension.class)
 @Import({TestcontainersConfiguration.class, ReportCreatedConsumerIntegrationTest.KafkaTestConfig.class})
 @ActiveProfiles("mock")
 @SpringBootTest(properties = {
@@ -138,7 +147,7 @@ class ReportCreatedConsumerIntegrationTest {
     }
 
     @Test
-    void permanentFailureRoutesToDltAfterThreeRetries() throws Exception {
+    void permanentFailureRoutesToDltAfterThreeRetries(CapturedOutput output) throws Exception {
         ReportCreatedEvent event = sampleEvent("Broken coolant hose");
         doThrow(new RuntimeException("Permanent downstream failure"))
                 .when(reportCreatedHandler).handle(any());
@@ -153,6 +162,53 @@ class ReportCreatedConsumerIntegrationTest {
         ReportCreatedEvent dltPayload = objectMapper.readValue(dltRecord.get().value(), ReportCreatedEvent.class);
         assertThat(dltRecord.get().key()).isEqualTo(event.reportId().toString());
         assertThat(dltPayload).isEqualTo(event);
+
+        String dltLogLine = awaitDltLogLine(output, event.reportId().toString(), Duration.ofSeconds(15));
+        assertThat(dltLogLine)
+                .contains("ERROR")
+                .contains("key=" + event.reportId())
+                .contains("originalTopic=" + KafkaTopics.REPORT_CREATED)
+                .contains("Permanent downstream failure")
+                .contains("Broken coolant hose");
+    }
+
+    @Test
+    void poisonPillMalformedJsonIsRoutedToDltAndLogged(CapturedOutput output) throws Exception {
+        String poisonKey = UUID.randomUUID().toString();
+        String poisonPayload = "{not-valid-json";
+
+        Map<String, Object> producerProps = Map.of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, String.join(",", kafkaConnectionDetails.getBootstrapServers()),
+                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
+                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        try (KafkaProducer<String, String> producer = new KafkaProducer<>(producerProps)) {
+            producer.send(new ProducerRecord<>(KafkaTopics.REPORT_CREATED, poisonKey, poisonPayload))
+                    .get(10, TimeUnit.SECONDS);
+        }
+
+        String dltLogLine = awaitDltLogLine(output, poisonKey, Duration.ofSeconds(15));
+        assertThat(dltLogLine)
+                .contains("ERROR")
+                .contains("key=" + poisonKey)
+                .contains("originalTopic=" + KafkaTopics.REPORT_CREATED)
+                .contains("DeserializationException")
+                .contains(poisonPayload);
+        verifyNoInteractions(reportCreatedHandler);
+    }
+
+    private String awaitDltLogLine(CapturedOutput output, String key, Duration timeout) throws InterruptedException {
+        String keyMarker = "key=" + key;
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            Optional<String> match = output.getAll().lines()
+                    .filter(line -> line.contains("Dead-lettered message consumed:") && line.contains(keyMarker))
+                    .findFirst();
+            if (match.isPresent()) {
+                return match.get();
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Timed out waiting for DLT log line for key=" + key + "\nCaptured:\n" + output.getAll());
     }
 
     private ReportCreatedEvent sampleEvent(String description) {

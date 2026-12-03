@@ -6,6 +6,7 @@ import com.fixflow.contracts.event.ReportCreatedEvent;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.Serializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -57,9 +58,7 @@ public class KafkaConsumerConfig {
             KafkaProperties kafkaProperties,
             ObjectProvider<KafkaConnectionDetails> kafkaConnectionDetails,
             ObjectMapper objectMapper) {
-        Map<String, Object> props = new HashMap<>(kafkaProperties.buildConsumerProperties(null));
-        kafkaConnectionDetails.ifAvailable(details ->
-                props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, details.getConsumer().getBootstrapServers()));
+        Map<String, Object> props = consumerProps(kafkaProperties, kafkaConnectionDetails);
 
         ErrorHandlingDeserializer<String> keyDeserializer =
                 new ErrorHandlingDeserializer<>(new StringDeserializer()).keyDeserializer(true);
@@ -72,6 +71,23 @@ public class KafkaConsumerConfig {
                 new ErrorHandlingDeserializer<>(jsonDeserializer);
 
         return new DefaultKafkaConsumerFactory<>(props, keyDeserializer, valueDeserializer);
+    }
+
+    @Bean
+    ConsumerFactory<String, byte[]> dltConsumerFactory(
+            KafkaProperties kafkaProperties,
+            ObjectProvider<KafkaConnectionDetails> kafkaConnectionDetails) {
+        Map<String, Object> props = consumerProps(kafkaProperties, kafkaConnectionDetails);
+        return new DefaultKafkaConsumerFactory<>(props, new StringDeserializer(), new ByteArrayDeserializer());
+    }
+
+    private static Map<String, Object> consumerProps(
+            KafkaProperties kafkaProperties,
+            ObjectProvider<KafkaConnectionDetails> kafkaConnectionDetails) {
+        Map<String, Object> props = new HashMap<>(kafkaProperties.buildConsumerProperties(null));
+        kafkaConnectionDetails.ifAvailable(details ->
+                props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, details.getConsumer().getBootstrapServers()));
+        return props;
     }
 
     @Bean
@@ -125,6 +141,18 @@ public class KafkaConsumerConfig {
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(reportCreatedConsumerFactory);
         factory.setCommonErrorHandler(kafkaCommonErrorHandler);
+        factory.setAutoStartup(kafkaProperties.getListener().isAutoStartup());
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
+        return factory;
+    }
+
+    @Bean
+    ConcurrentKafkaListenerContainerFactory<String, byte[]> dltKafkaListenerContainerFactory(
+            ConsumerFactory<String, byte[]> dltConsumerFactory,
+            KafkaProperties kafkaProperties) {
+        ConcurrentKafkaListenerContainerFactory<String, byte[]> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(dltConsumerFactory);
         factory.setAutoStartup(kafkaProperties.getListener().isAutoStartup());
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
         return factory;
