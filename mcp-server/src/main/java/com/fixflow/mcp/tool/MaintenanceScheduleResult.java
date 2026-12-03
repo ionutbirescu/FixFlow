@@ -1,13 +1,15 @@
 package com.fixflow.mcp.tool;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
 public record MaintenanceScheduleResult(
         UUID machineId,
-        Instant lastPreventiveServiceAt,
+        @JsonFormat(shape = JsonFormat.Shape.STRING) Instant lastPreventiveServiceAt,
         int serviceIntervalDays,
-        LocalDate nextServiceDueDate,
+        @JsonFormat(shape = JsonFormat.Shape.STRING) LocalDate nextServiceDueDate,
         long daysUntilDue) {
 }
