@@ -25,3 +25,10 @@ fixflow:
   kafka:
     retry-backoff-ms: ${KAFKA_RETRY_BACKOFF_MS:2000}
     max-retries: ${KAFKA_MAX_RETRIES:3}
+  s1:
+    base-url: ${S1_BASE_URL:http://localhost:8081}
+    webhook-secret: ${WEBHOOK_SECRET:}
+    connect-timeout-ms: 5000
+    read-timeout-ms: 10000
+    webhook-max-retries: 3
+    webhook-initial-backoff-ms: 500
