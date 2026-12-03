@@ -1,6 +1,7 @@
 # FixFlow local stack: the shared infrastructure and the client.
 # s1-write, s2-read and mcp-server each add their own entry (see "Docker Compose" in the README).
 # s1-write and s2-read are in; s2-read waits for s1-write with condition: service_healthy, since S1 runs the Flyway migrations.
+# mcp-server is only used when s2-read runs with profile gemini, but it always starts, since it's cheap.
 # First copy .env.example to .env.
 name: fixflow
 
@@ -136,6 +137,7 @@ services:
       WEBHOOK_SECRET: ${WEBHOOK_SECRET}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-mock}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      FIXFLOW_MCP_URL: http://mcp-server:8090
     volumes:
       - images-data:/data/images
     depends_on:
@@ -144,6 +146,27 @@ services:
       kafka-init:
         condition: service_completed_successfully
       s1-write:
+        condition: service_healthy
+      mcp-server:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Spring AI MCP server at http://localhost:8090: the 4 read-only tools the AI agent calls
+  # (get_machine, get_machine_history, get_open_reports, get_maintenance_schedule).
+  # Connects to Postgres as the read-only login created by docker/postgres/init.
+  mcp-server:
+    build:
+      context: .
+      dockerfile: mcp-server/Dockerfile
+    ports:
+      - "8090:8090"
+    environment:
+      DB_HOST: postgres
+      DB_NAME: ${DB_NAME}
+      DB_READONLY_USER: ${DB_READONLY_USER}
+      DB_READONLY_PASSWORD: ${DB_READONLY_PASSWORD}
+    depends_on:
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 
