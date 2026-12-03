@@ -113,6 +113,7 @@ docker compose down -v                    # stop and delete the database, Kafka 
 | `kafka-init` | – | Creates `report.created` and `report.created.DLT` (3 partitions each), then exits |
 | `kafka-ui` | http://localhost:8080 | Topics, messages and consumer groups |
 | `s1-write` | http://localhost:8081 | S1 write server (`s1-write/Dockerfile`); see [S1 write server](#s1-write-server) |
+| `s2-read` | http://localhost:8082 | S2 read server (`s2-read/Dockerfile`); see [S2 read server](#s2-read-server) |
 | `client` | http://localhost:3000 | The React app served by Nginx (`client/Dockerfile`) |
 
 - Kafka's auto-create is off, so the only topics are the ones `kafka-init` makes.
@@ -174,7 +175,7 @@ docker compose up -d --build      # build and start everything in docker-compose
 docker compose ps                 # wait until every service is up; kafka-init exits once the topics exist
 ```
 
-S2 (`s2-read`) and the MCP server (`mcp-server`) join `docker-compose.yml` with their packages' delivery tasks. A service that isn't in it yet can run from the IDE instead (see [Build and run](#build-and-run)), against the Compose database and Kafka.
+S1 (`s1-write`) and S2 (`s2-read`) are in `docker-compose.yml`; the MCP server (`mcp-server`) joins with its package's delivery task. A service that isn't in it yet can run from the IDE instead (see [Build and run](#build-and-run)), against the Compose database and Kafka.
 
 Before you start, check that both servers answer:
 
@@ -292,6 +293,65 @@ Then open Kafka UI at http://localhost:8080: the `report.created` topic has the 
 - Each log line carries the request's ID in brackets, `INFO [3f9c2a1b] …`. Send `X-Request-Id` to choose it.
 - The tests (`./mvnw -pl s1-write -am verify`) start PostgreSQL and Kafka with Testcontainers, so Docker must be running.
 - `UploadFlowEndToEndTest` runs the whole flow through the real server: login, upload, the row and the file, the Kafka message, then the webhook.
+
+## S2 read server
+
+`s2-read/` (port 8082) consumes `report.created` events from Kafka, runs the AI maintenance agent, persists results to `ai_reports`, notifies S1's webhook, and serves every query endpoint.
+
+### Endpoints
+
+| Endpoint | Who | Answers |
+| --- | --- | --- |
+| `GET /reports` (filters `status`, `machineId`, `from`, `to`, `page`, `size`) | TECHNICIAN (own), MANAGER (all) | `200` paged `ReportSummaryDto` newest first; `400` invalid filter or page/size |
+| `GET /reports/{id}` | TECHNICIAN (own), MANAGER (all) | `200` `ReportDetailDto` with `aiReport`; `404` unknown report or another user's report |
+| `GET /machines` | TECHNICIAN, MANAGER | `200` list of `MachineDto` sorted by name |
+| `GET /machines/{id}/history` | TECHNICIAN, MANAGER | `200` `MaintenanceEventDto` list newest first; `404` unknown machine |
+| `GET /images/{id}` | TECHNICIAN (own), MANAGER (all) | `200` raw `image/jpeg` or `image/png` bytes; `404` missing file or another user's image |
+| `GET /actuator/health` | everyone | `{"status":"UP"}`, for the Docker healthcheck |
+
+- Every error is the `ErrorResponse` JSON. A `500` never shows internal details; they are in the log.
+- A technician requesting another user's report or image receives `404` so existence is not leaked.
+
+### Async processing and robustness
+
+1. `ReportCreatedListener` consumes `report.created` (consumer group `s2-readers`) with manual immediate acknowledgment (`MANUAL_IMMEDIATE`).
+2. Transient failures retry 3 times with a 2-second fixed backoff (`KAFKA_RETRY_BACKOFF_MS`, `KAFKA_MAX_RETRIES`); exhausted or malformed messages route to `report.created.DLT`, where `DeadLetterListener` logs full diagnostic headers and acknowledges.
+3. `ReportProcessingPipeline` checks `ai_reports` idempotency (and `reports.status`) before invoking `AiReportService` and catches `DuplicateKeyException` on the `uq_ai_reports_report` unique constraint, so redeliveries never duplicate AI work or rows.
+4. `AiReportException` (such as `#fail` in the `mock` profile) skips `ai_reports` and calls `POST /internal/report-ready` with `status=FAILED` and the error message.
+5. `S1WebhookClient` sends `X-Webhook-Secret` with connect/read timeouts (`5 s` / `10 s`) and retries 5xx or I/O errors up to 3 times with exponential backoff (starting at `500 ms`).
+
+### Configuration
+
+| Variable | Default | What |
+| --- | --- | --- |
+| `JWT_SECRET` | – (required) | HS256 key, 32+ characters, the same as S1's |
+| `WEBHOOK_SECRET` | – | Sent in `X-Webhook-Secret` on `POST /internal/report-ready` |
+| `S1_BASE_URL` | `http://localhost:8081` | Base URL of S1; Compose sets `http://s1-write:8081` |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `localhost`, `5432`, `fixflow`, `fixflow`, `fixflow` | The shared database |
+| `SPRING_KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Also reads `KAFKA_BOOTSTRAP_SERVERS`; Compose sets `kafka:29092` |
+| `SPRING_PROFILES_ACTIVE` | `mock` in Compose | `mock` (keyword rules) or `gemini` (real Gemini agent) |
+| `GEMINI_API_KEY` | – | Required only when running with the `gemini` profile |
+| `FIXFLOW_CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated allowed browser origins |
+
+### Run it
+
+From the IDE or terminal, with PostgreSQL, Kafka and S1 running:
+
+```bash
+docker compose up -d postgres kafka-init
+JWT_SECRET=change-me-to-at-least-32-characters-long WEBHOOK_SECRET=change-me \
+  ./mvnw -pl s2-read spring-boot:run -Dspring-boot.run.profiles=mock
+```
+
+To use the real Gemini agent instead of the mock, pass `-Dspring-boot.run.profiles=gemini` and set `GEMINI_API_KEY`.
+
+Or in Docker Compose:
+
+```bash
+docker compose up -d s2-read
+```
+
+- Run the full unit and Testcontainers integration suite (including `ReadServerEndToEndTest`, which starts PostgreSQL, Kafka and an embedded webhook server): `./mvnw -pl s2-read -am verify`.
 
 ## Workflow
 

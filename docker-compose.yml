@@ -1,6 +1,6 @@
 # FixFlow local stack: the shared infrastructure and the client.
 # s1-write, s2-read and mcp-server each add their own entry (see "Docker Compose" in the README).
-# s1-write is in; S2 waits for it with condition: service_healthy, since S1 creates the tables.
+# s1-write and s2-read are in; s2-read waits for s1-write with condition: service_healthy, since S1 runs the Flyway migrations.
 # First copy .env.example to .env.
 name: fixflow
 
@@ -115,6 +115,36 @@ services:
       kafka-init:
         condition: service_completed_successfully
     # The image's healthcheck calls GET /actuator/health; other services can wait for service_healthy
+    restart: unless-stopped
+
+  # S2 read server at http://localhost:8082: Kafka consumer, AI pipeline, all GET endpoints.
+  # Waits for s1-write to be healthy so Flyway migrations have already run.
+  s2-read:
+    build:
+      context: .
+      dockerfile: s2-read/Dockerfile
+    ports:
+      - "8082:8082"
+    environment:
+      DB_HOST: postgres
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      S1_BASE_URL: http://s1-write:8081
+      JWT_SECRET: ${JWT_SECRET}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-mock}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - images-data:/data/images
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      s1-write:
+        condition: service_healthy
     restart: unless-stopped
 
   # The React app, served by Nginx at http://localhost:3000.
