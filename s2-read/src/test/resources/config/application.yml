@@ -1,0 +1,5 @@
+# Test-only settings, loaded on top of src/main/resources/application.yml (Spring Boot also reads classpath:/config/).
+spring:
+  kafka:
+    listener:
+      auto-startup: false
