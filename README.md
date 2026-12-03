@@ -114,6 +114,7 @@ docker compose down -v                    # stop and delete the database, Kafka 
 | `kafka-ui` | http://localhost:8080 | Topics, messages and consumer groups |
 | `s1-write` | http://localhost:8081 | S1 write server (`s1-write/Dockerfile`); see [S1 write server](#s1-write-server) |
 | `s2-read` | http://localhost:8082 | S2 read server (`s2-read/Dockerfile`); see [S2 read server](#s2-read-server) |
+| `mcp-server` | http://localhost:8090 | MCP server (`mcp-server/Dockerfile`); see [MCP server and the AI agent](#mcp-server-and-the-ai-agent) |
 | `client` | http://localhost:3000 | The React app served by Nginx (`client/Dockerfile`) |
 
 - Kafka's auto-create is off, so the only topics are the ones `kafka-init` makes.
@@ -147,7 +148,7 @@ To add your service, build from the repo root (the Maven build needs the parent 
         condition: service_completed_successfully
 ```
 
-mcp-server uses `DB_USER: ${DB_READONLY_USER}` and `DB_PASSWORD: ${DB_READONLY_PASSWORD}` instead.
+mcp-server connects with `DB_READONLY_USER` and `DB_READONLY_PASSWORD` instead of `DB_USER`/`DB_PASSWORD`, and has no Kafka or images-volume dependency. `s2-read` reaches it at `FIXFLOW_MCP_URL` (Compose sets `http://mcp-server:8090`), only used when it runs with profile `gemini`.
 
 ## Run it and demo it
 
@@ -175,7 +176,7 @@ docker compose up -d --build      # build and start everything in docker-compose
 docker compose ps                 # wait until every service is up; kafka-init exits once the topics exist
 ```
 
-S1 (`s1-write`) and S2 (`s2-read`) are in `docker-compose.yml`; the MCP server (`mcp-server`) joins with its package's delivery task. A service that isn't in it yet can run from the IDE instead (see [Build and run](#build-and-run)), against the Compose database and Kafka.
+S1 (`s1-write`), S2 (`s2-read`) and the MCP server (`mcp-server`) are all in `docker-compose.yml`. A service can still run from the IDE instead (see [Build and run](#build-and-run)), against the Compose database and Kafka.
 
 Before you start, check that both servers answer:
 
@@ -221,6 +222,7 @@ About 10 minutes. Steps 1 to 9 are the end-to-end flow: login → upload → rep
   - If S2 isn't consuming `report.created`, Kafka UI shows a lag on the `s2-readers` consumer group. Events that failed 3 times are in `report.created.DLT`. Check S2's log.
   - If S2's log shows the AI's result but the report still says Pending, the webhook to S1 failed: S1 and S2 need the same `WEBHOOK_SECRET`.
 - **A report turns Failed with a Gemini error:** `GEMINI_API_KEY` is missing, wrong or over its quota. Restart S2 with profile `mock` to carry on.
+- **S2 won't start at all under profile `gemini`:** it connects to `mcp-server` once, at startup, not per report. Check `mcp-server` is up and reachable at `FIXFLOW_MCP_URL` before starting S2 with that profile.
 - **The report has no photo:** S2 can't read `/data/images`. Both servers must mount the `images-data` volume and run as the same user (UID).
 - **CORS errors in the browser console:** S1 and S2 must allow the client's origin, `http://localhost:3000` by default (`FIXFLOW_CORS_ALLOWED_ORIGINS`).
 
@@ -352,6 +354,70 @@ docker compose up -d s2-read
 ```
 
 - Run the full unit and Testcontainers integration suite (including `ReadServerEndToEndTest`, which starts PostgreSQL, Kafka and an embedded webhook server): `./mvnw -pl s2-read -am verify`.
+
+## MCP server and the AI agent
+
+Package C: `mcp-server/` (port 8090) exposes four read-only tools over MCP (SSE transport); `ai-agent/` is the `AiReportService` implementation S2 loads under profile `gemini`, which calls Gemini and those tools together to turn a photo and a description into a maintenance report.
+
+### MCP server tools
+
+| Tool | Answers |
+| --- | --- |
+| `get_machine(machineId)` | The machine's name, model, location, install date and service interval |
+| `get_machine_history(machineId, limit)` | Its maintenance events, newest first, limit clamped to `[1, 100]` |
+| `get_open_reports(machineId)` | Its `PENDING` reports, newest first |
+| `get_maintenance_schedule(machineId)` | Next preventive service due date and days until due (negative when overdue), from the last `PREVENTIVE` event or, if there isn't one, the install date |
+
+- `mcp-server` connects to Postgres as `DB_READONLY_USER`, a login that can only `SELECT`; it never runs migrations and has no Kafka or images-volume dependency.
+- Tools are plain `@Tool`-annotated methods (`MachineTools`, `ReportTools`), registered through a `ToolCallbackProvider` bean — no annotation-scanning magic beyond that.
+
+#### Configuration
+
+| Variable | Default | What |
+| --- | --- | --- |
+| `DB_HOST`, `DB_PORT`, `DB_NAME` | `localhost`, `5432`, `fixflow` | The shared database |
+| `DB_READONLY_USER`, `DB_READONLY_PASSWORD` | `fixflow_readonly`, `fixflow_readonly` | The read-only login, created by `docker/postgres/init` on the database's first start |
+
+#### Run it
+
+```bash
+docker compose up -d postgres
+./mvnw -pl mcp-server spring-boot:run
+```
+
+Or in Docker Compose: `docker compose up -d mcp-server`. It always starts, even under S2's `mock` profile, since it's cheap and has no dependency on Kafka or S1.
+
+- `./mvnw -pl mcp-server -am test` runs the tool tests against a real, seeded Postgres (Testcontainers) and also checks the read-only login genuinely can't write.
+
+### The AI agent (`ai-agent`)
+
+`GeminiAiReportService` builds a Spring AI `ChatClient` over Gemini (`GoogleGenAiChatModel`, manual configuration — not the Boot starter, so it never activates outside profile `gemini`) and connects it to `mcp-server`'s four tools via `SyncMcpToolCallbackProvider`, so Gemini can call them while reasoning about a report.
+
+1. The uploaded image is read straight off the shared volume (`fixflow.images.dir`, same `<imageId>.jpg|png` naming S1 writes), sent to Gemini as `Media` alongside the rendered [`prompts/report.st`](ai-agent/src/main/resources/prompts/report.st) template (the technician's description plus `BeanOutputConverter`'s JSON format instructions).
+2. The response is parsed with the same `BeanOutputConverter`; a malformed response gets **one retry** (a fresh Gemini call) before giving up with `AiReportException`.
+3. The parsed severity and next service date are then blended with `get_maintenance_schedule`'s real data: if the machine is overdue, `LOW`→`MEDIUM` and `MEDIUM`→`HIGH` (an overdue machine with any visible issue is more concerning than the same issue on a well-maintained one); the next service date is always the earlier of what Gemini suggests and what the machine's schedule says is due, so neither a stale guess nor an urgent finding can be pushed out by the other.
+
+#### Configuration
+
+| Variable | Default | What |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | – (required under profile `gemini`) | Gemini Developer API key; the whole app fails fast at startup without it |
+| `fixflow.gemini.model` | `gemini-2.0-flash` | Gemini model name |
+| `FIXFLOW_MCP_URL` | `http://localhost:8090` | Where `mcp-server` is; connected once at startup (5 s connect/init timeouts), not per report |
+| `fixflow.images.dir` | `/data/images` | Same shared volume S1 writes uploads to |
+
+The Gemini call itself has a 30 s timeout (`HttpOptions`).
+
+#### Testing
+
+- `GeminiAiReportServiceTest` covers prompt rendering, malformed-JSON retry, the preventive-maintenance blending rules, and startup failures (blank API key, unreachable MCP server) — all against a stub `ChatModel`/fake schedule lookup, no network or credentials needed.
+- `GeminiAiReportServiceLiveTest` is a real end-to-end check against the real Gemini API and a running `mcp-server`, using the 10 synthetic sample images in [`ai-agent/src/test/resources/sample-images`](ai-agent/src/test/resources/sample-images) (illustrative panels with a label and a simple mark, not real machine photos). It's skipped unless you opt in:
+
+```bash
+docker compose up -d postgres mcp-server   # mcp-server must be reachable
+FIXFLOW_LIVE_GEMINI_TEST=true GEMINI_API_KEY=your-real-key \
+  ./mvnw -pl ai-agent test -Dtest=GeminiAiReportServiceLiveTest
+```
 
 ## Workflow
 
