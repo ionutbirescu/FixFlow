@@ -1,0 +1,73 @@
+# Production overrides: the whole stack on one server, behind Caddy with HTTPS.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# .env needs PUBLIC_HOST as well, e.g. 203-0-113-7.sslip.io or fixflow.example.com, and the server
+# needs ports 80 and 443 open: Caddy gets the Let's Encrypt certificate for that name by itself.
+# One host serves everything (see deploy/Caddyfile): / the client, /s1 S1, /s2 S2.
+# Since the client calls S1 and S2 on its own origin, CORS only has to allow https://PUBLIC_HOST.
+# Nothing else is published: Postgres, Kafka and the MCP server stay on the Compose network.
+# The memory limits fit an 8 GB machine, and each JVM sizes its heap from its limit (MaxRAMPercentage).
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?set PUBLIC_HOST in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - client
+      - s1-write
+      - s2-read
+    restart: unless-stopped
+
+  postgres:
+    ports: !reset []
+    mem_limit: 512m
+    restart: unless-stopped
+
+  kafka:
+    ports: !reset []
+    mem_limit: 1536m
+    restart: unless-stopped
+
+  # Kafka UI has no login, so it only starts with --profile tools, and only on the server's loopback.
+  # To use it: ssh -L 8080:localhost:8080 <server>, then open http://localhost:8080.
+  kafka-ui:
+    profiles: [tools]
+    ports: !override
+      - "127.0.0.1:8080:8080"
+
+  s1-write:
+    ports: !reset []
+    environment:
+      FIXFLOW_CORS_ALLOWED_ORIGINS: https://${PUBLIC_HOST}
+    mem_limit: 1g
+
+  s2-read:
+    ports: !reset []
+    environment:
+      FIXFLOW_CORS_ALLOWED_ORIGINS: https://${PUBLIC_HOST}
+    mem_limit: 1g
+
+  mcp-server:
+    ports: !reset []
+    mem_limit: 768m
+
+  client:
+    ports: !reset []
+    build:
+      args:
+        VITE_S1_URL: https://${PUBLIC_HOST}/s1
+        VITE_S2_URL: https://${PUBLIC_HOST}/s2
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:

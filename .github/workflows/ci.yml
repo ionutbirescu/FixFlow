@@ -58,6 +58,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check docker-compose.yml
         run: docker compose --env-file .env.example config --quiet
+      - name: Check the production override (docker-compose.prod.yml)
+        run: docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+        env:
+          PUBLIC_HOST: fixflow.example.com
       - name: Build the client image
         run: docker compose --env-file .env.example build client
       - name: Build the S1 image
