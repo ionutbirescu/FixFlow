@@ -13,6 +13,7 @@ Project 2 for CEBP: a distributed industrial maintenance system. A technician up
 | `mcp-server/` | Spring AI MCP server with read-only machine tools (Spring Boot) | 8090 |
 | `client/` | React + TypeScript + Vite web app, and its Nginx image | 3000 |
 | `docker/` | Files Docker Compose mounts: the Postgres init script | – |
+| `deploy/` | The Caddyfile of the production setup (`docker-compose.prod.yml`) | 80, 443 |
 
 The root `pom.xml` is the Maven parent: it pins Spring Boot 3.5 and Java 21, and manages the versions of the internal modules and the Spring AI BOM. Add dependencies in a module's own `pom.xml` without a `<version>`.
 
@@ -188,7 +189,7 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8082/machines  # S2: 401, so 
 Then open http://localhost:3000, and Kafka UI at http://localhost:8080.
 
 - S2 runs the AI with Gemini under `SPRING_PROFILES_ACTIVE=gemini`, and with the keyword rules under `mock`, which needs no API key.
-- The client image calls `localhost:8081` and `localhost:8082`, baked in when it's built. To demo from another computer, rebuild it with `VITE_S1_URL` and `VITE_S2_URL` (the build args of `client` in `docker-compose.yml`) set to addresses that computer can reach. Then allow the client's new origin on both servers with `FIXFLOW_CORS_ALLOWED_ORIGINS`.
+- The client image calls `localhost:8081` and `localhost:8082`, baked in when it's built. To demo from another computer, rebuild it with `VITE_S1_URL` and `VITE_S2_URL` (the build args of `client` in `docker-compose.yml`) set to addresses that computer can reach. Then allow the client's new origin on both servers with `FIXFLOW_CORS_ALLOWED_ORIGINS`. To put it on a server with HTTPS, see [Deploy to a server](#deploy-to-a-server).
 
 ### Demo script
 
@@ -225,6 +226,43 @@ About 10 minutes. Steps 1 to 9 are the end-to-end flow: login → upload → rep
 - **S2 won't start at all under profile `gemini`:** it connects to `mcp-server` once, at startup, not per report. Check `mcp-server` is up and reachable at `FIXFLOW_MCP_URL` before starting S2 with that profile.
 - **The report has no photo:** S2 can't read `/data/images`. Both servers must mount the `images-data` volume and run as the same user (UID).
 - **CORS errors in the browser console:** S1 and S2 must allow the client's origin, `http://localhost:3000` by default (`FIXFLOW_CORS_ALLOWED_ORIGINS`).
+
+## Deploy to a server
+
+`docker-compose.prod.yml` runs the whole stack on one Linux server, behind [Caddy](https://caddyserver.com) on one HTTPS host name. Caddy gets and renews the Let's Encrypt certificate by itself. It has to be one server, because S1 and S2 share the `images-data` volume.
+
+| Path | Goes to |
+| --- | --- |
+| `/` | `client` |
+| `/s1/…` | `s1-write`, without the `/s1` |
+| `/s2/…` | `s2-read`, without the `/s2` |
+| `/s1/internal/…` | Nobody (`404`): S2 calls S1's webhook over the Compose network |
+
+- Only Caddy publishes ports (80 and 443). Postgres, Kafka and the MCP server stay on the Compose network, and Kafka UI, which has no login, only starts with `--profile tools`, on the server's loopback.
+- The client is built with `VITE_S1_URL=https://PUBLIC_HOST/s1` and `VITE_S2_URL=https://PUBLIC_HOST/s2`, and S1 and S2 allow `https://PUBLIC_HOST` as the CORS origin.
+- The memory limits fit an 8 GB machine; about 2 GB is in use when idle. The Maven and npm builds want 2 vCPUs and a little swap.
+
+It needs a Linux server with Docker and the Compose plugin, ports 80 and 443 open, and a DNS name for its IP. Without a domain, `<ip>.nip.io` resolves to the IP, e.g. `203.0.113.7.nip.io` (some ISPs' DNS block the similar `sslip.io`).
+
+```bash
+git clone https://github.com/ionutbirescu/FixFlow.git && cd FixFlow
+cp .env.example .env
+# In .env, give every password and secret a strong random value (openssl rand -hex 32), and add:
+#   PUBLIC_HOST=203.0.113.7.nip.io
+#   SPRING_PROFILES_ACTIVE=gemini    # or mock, which needs no GEMINI_API_KEY
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+curl -s https://203.0.113.7.nip.io/s2/actuator/health    # {"status":"UP"}
+```
+
+- **Update:** `git pull`, then the same `up -d --build`.
+- **Kafka UI:** add `--profile tools` to the `up` command, run `ssh -L 8080:localhost:8080 <server>`, and open http://localhost:8080.
+- **Change the demo passwords.** `V2__seed.sql` gives `tech1` and `manager1` the password `fixflow`, and this README makes it public. On a public server, give each a new one. S1 checks BCrypt `$2a$` hashes; use the `DB_USER` and `DB_NAME` from `.env`:
+
+  ```bash
+  pw=$(openssl rand -hex 12); echo "tech1: $pw"
+  hash=$(printf '%s' "$pw" | docker run --rm -i httpd:2.4-alpine htpasswd -niBC 10 "" | tr -d ':\n' | sed 's/^\$2y/$2a/')
+  docker compose exec -T postgres psql -U fixflow -d fixflow -c "UPDATE users SET password_hash = '$hash' WHERE username = 'tech1'"
+  ```
 
 ## S1 write server
 

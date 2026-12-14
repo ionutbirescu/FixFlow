@@ -1,0 +1,33 @@
+# FixFlow on one HTTPS host (used by docker-compose.prod.yml).
+# PUBLIC_HOST comes from .env; Caddy gets and renews its Let's Encrypt certificate by itself.
+# The client is built with VITE_S1_URL=https://PUBLIC_HOST/s1 and VITE_S2_URL=https://PUBLIC_HOST/s2.
+{$PUBLIC_HOST} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# S2 calls S1's webhook over the Compose network; the internet never needs it.
+	handle /s1/internal/* {
+		respond 404
+	}
+
+	handle /s1/* {
+		uri strip_prefix /s1
+		reverse_proxy s1-write:8081
+	}
+
+	handle /s2/* {
+		uri strip_prefix /s2
+		reverse_proxy s2-read:8082
+	}
+
+	handle {
+		reverse_proxy client:80
+	}
+}
